@@ -1,0 +1,8 @@
+# gitleaks reads this from the repo root (CI: `gitleaks detect --source .`): the default rules, plus one path allowlist.
+# Reviewed one-off findings are fingerprints in .gitleaksignore instead.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "oapi-codegen's embedded spec: gzip+base64 of backend/api/openapi.yaml, new chunks on every regen (the yaml itself is still scanned)"
+paths = ['''^backend/internal/apigen/apigen\.gen\.go$''']

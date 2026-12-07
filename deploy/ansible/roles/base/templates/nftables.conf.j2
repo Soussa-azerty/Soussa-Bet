@@ -1,0 +1,22 @@
+#!/usr/sbin/nft -f
+# {{ ansible_managed }}
+# Inbound default drop. Only our own table is flushed: Docker keeps its rules in its own tables.
+table inet host
+flush table inet host
+
+table inet host {
+  chain input {
+    type filter hook input priority filter; policy drop;
+    iif lo accept
+    ct state established,related accept
+    ct state invalid drop
+    meta l4proto { icmp, ipv6-icmp } accept
+    # The private network: the other app VM and the database.
+    ip saddr {{ base_private_cidr }} accept
+    # cloudflared (a container) reaching this VM's SSH for Access (Tunnel ingress ssh://<private ip>:22).
+    iifname { "docker0", "br-*" } tcp dport 22 accept
+{% for cidr in base_ssh_bootstrap_cidrs %}
+    ip saddr {{ cidr }} tcp dport 22 accept
+{% endfor %}
+  }
+}

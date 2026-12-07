@@ -1,0 +1,3958 @@
+openapi: 3.1.0
+info:
+  title: "[BRAND] API"
+  version: 0.1.0
+  description: >
+    Source of truth for the backend contract. Go server types and the frontend's Zod schemas are generated
+    from this file (backend: `make gen`, frontend: `npm run gen:api`). Money is integer millimes (fields end in
+    `Millimes`); times are RFC 3339 with offset; errors use the Problem body. Spec:
+    docs/superpowers/specs/2026-10-31-backend-description.md §8.
+servers:
+  - url: /api
+
+paths:
+  /session:
+    get:
+      operationId: getSession
+      summary: The signed-in account on this device
+      responses:
+        "200":
+          description: Signed in
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+              examples:
+                player: { $ref: "#/components/examples/PlayerSession" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+
+  /auth/login:
+    post:
+      operationId: login
+      summary: Sign in with mobile and password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginRequest" }
+      responses:
+        "200":
+          description: Signed in on this device
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+              examples:
+                player: { $ref: "#/components/examples/PlayerSession" }
+        "401":
+          description: >
+            INVALID_CREDENTIALS: wrong mobile or password (the same answer for both, and for a paused account);
+            TOTP_REQUIRED: a staff password was right, continue with POST /auth/totp
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Problem" }
+              examples:
+                invalid:
+                  value: { code: INVALID_CREDENTIALS, message: "That mobile number and password don't match." }
+                totp:
+                  value: { code: TOTP_REQUIRED, message: Enter the code from your authenticator app., details: { enrolled: true } }
+        "409":
+          description: The account is signed in on another device; `details` is a DeviceConflict
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Problem" }
+              examples:
+                deviceInUse:
+                  value:
+                    code: DEVICE_IN_USE
+                    message: "You're already signed in on another device."
+                    details:
+                      activeDevice: { kind: phone, label: "iPhone · App", ip: "102.157.•••.9", place: Tunis, since: "2026-10-17T16:55:00Z" }
+                      thisDevice: { kind: desktop, label: Windows PC, ip: "41.226.•••.77", refusedAt: "2026-10-17T17:02:00Z" }
+        "403":
+          description: >
+            MUST_CHANGE_PASSWORD (signed in, but a staff reset asks for a new password first: POST /auth/password),
+            TURNSTILE_FAILED, or FORBIDDEN (the request didn't come from the site)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /auth/device-takeover:
+    post:
+      operationId: deviceTakeover
+      summary: Sign the other device out with the SMS code sent after a 409 DEVICE_IN_USE (owner rule "sign the first device out")
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeviceTakeoverRequest" }
+      responses:
+        "200":
+          description: Signed in on this device; the other device is signed out (its next request gets SIGNED_OUT_ELSEWHERE)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "400":
+          description: CODE_INVALID (`details.attemptsLeft`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "410":
+          description: CODE_EXPIRED (also an unknown or used challenge)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "423":
+          description: CODE_LOCKED (3 wrong codes; sign in again for a new one)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
+  /auth/totp:
+    post:
+      operationId: confirmTotp
+      summary: The second step of a staff sign-in (after 401 TOTP_REQUIRED with details.enrolled true)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TotpCode" }
+      responses:
+        "200":
+          description: Signed in
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "400":
+          description: CODE_INVALID (wrong or already used code)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "401":
+          description: UNAUTHENTICATED, or TOTP_REQUIRED with details.enrolled false (enrol first)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "403":
+          description: FORBIDDEN (no TOTP step on this session), or MUST_CHANGE_PASSWORD (signed in, new password due)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /office/me/totp/enroll:
+    post:
+      operationId: enrollTotp
+      summary: A new authenticator secret for this staff member (only until one is confirmed)
+      responses:
+        "200":
+          description: Show the URI as a QR code, or the secret for typing in
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TotpEnrollment" }
+        "403":
+          description: FORBIDDEN (an authenticator is already confirmed)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
+  /office/me/totp/confirm:
+    post:
+      operationId: confirmTotpEnrollment
+      summary: The first code from the new authenticator turns it on (and finishes a sign-in waiting for it)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TotpCode" }
+      responses:
+        "200":
+          description: Enrolled and signed in
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "400":
+          description: CODE_INVALID
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "403":
+          description: FORBIDDEN (nothing to confirm) or MUST_CHANGE_PASSWORD
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /auth/password:
+    post:
+      operationId: changeOwnPassword
+      summary: Choose a new password when a staff reset asked for one (after 403 MUST_CHANGE_PASSWORD); nobody else can
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewPassword" }
+      responses:
+        "200":
+          description: Password set, signed in
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "400":
+          description: VALIDATION (`details.fields.newPassword`, 8 characters at least)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "403":
+          description: FORBIDDEN (no password change is due on this session)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
+  /office/accounts/{id}/password:
+    post:
+      operationId: staffResetPassword
+      summary: "Set an account's password (owner: any account; super admins: their region); signs its devices out"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string }, description: Public ID (P-104233, 0142, SA-01) }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StaffPasswordReset" }
+      responses:
+        "200":
+          description: Done; `password` only when generated (show it once)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StaffPasswordResetDone" }
+              examples:
+                done: { value: { reference: PW-0419 } }
+        "400":
+          description: VALIDATION
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "403":
+          description: FORBIDDEN (counters can't reset passwords)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "404":
+          description: NOT_FOUND (also accounts outside the actor's tree)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "409":
+          description: LIMIT_REACHED (details.limit SMS_CAP, with sendSms); the password is unchanged
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
+  /office/password-reset-requests:
+    get:
+      operationId: listPasswordResetRequests
+      summary: Reset requests waiting for a staff reset (owner; password-reset mode "queue")
+      responses:
+        "200":
+          description: Oldest first
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PasswordResetQueue" }
+              examples:
+                waiting: { value: { items: [{ reference: PW-0418, createdAt: "2026-10-17T17:40:00Z", accountId: P-104233, name: Yassine Mansouri }] } }
+
+  /office/audit:
+    get:
+      operationId: listAudit
+      summary: Every staff action, newest first (owner only)
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: cursor, in: query, schema: { type: string }, description: nextCursor of the previous page }
+      responses:
+        "200":
+          description: One page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuditPage" }
+        "403":
+          description: FORBIDDEN (not the owner)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
+  /auth/logout:
+    post:
+      operationId: logout
+      summary: Sign this device out
+      responses:
+        "204": { description: Signed out }
+
+  /auth/password-reset-requests:
+    post:
+      operationId: requestPasswordReset
+      summary: Ask for a new password by SMS (same answer whether or not the mobile has an account)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PasswordResetRequest" }
+      responses:
+        "202":
+          description: Request recorded
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PasswordResetAccepted" }
+              examples:
+                accepted:
+                  value: { reference: PW-0418, createdAt: "2026-10-17T17:05:00Z", maskedMobile: "+216 •• ••• 456" }
+
+  # ---- Office (M5): reserve, transfers, funds requests, accounts, ledger, settings ------------------------
+  /office/reserve/additions:
+    post:
+      operationId: addReserveFunds
+      summary: New TND into the owner's reserve, confirmed with an authenticator code (owner; Idempotency-Key)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amountMillimes, totpCode]
+              properties:
+                amountMillimes: { $ref: "#/components/schemas/Millimes" }
+                totpCode: { type: string }
+      responses:
+        "201":
+          description: Added (mint → reserve, TX-)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReserveAdded" }
+              examples:
+                added: { value: { ref: TX-90412, reserveMillimes: 640000000 } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /office/send-context:
+    get:
+      operationId: getSendContext
+      summary: The Send screen — own balance, the accounts directly below, open funds requests from them (owner, super admin)
+      responses:
+        "200":
+          description: Send context
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SendContext" }
+              examples:
+                owner:
+                  value:
+                    balanceMillimes: 1850000000
+                    recipients:
+                      - { id: SA-01, name: Tunis North, status: active, balanceMillimes: 1232000000 }
+                      - { id: SA-02, name: Sahel, status: active, balanceMillimes: 845000000 }
+                    requests:
+                      - { ref: RQ-2041, fromId: SA-02, fromName: Sahel, amountMillimes: 250000000, note: Weekend derby, createdAt: "2026-10-17T08:40:00Z" }
+
+  /office/recipients:
+    get:
+      operationId: searchRecipients
+      summary: The Send screen's search — anyone below the actor by ID prefix or a piece of the name, literally, at most 20, nearest level first (owner, super admin)
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, minLength: 2, maxLength: 40 } }
+      responses:
+        "200":
+          description: Matches
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [recipients]
+                properties:
+                  recipients:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name, role, status, balanceMillimes]
+                      properties:
+                        id: { type: string }
+                        name: { type: string }
+                        role: { $ref: "#/components/schemas/Role" }
+                        status: { type: string }
+                        balanceMillimes: { $ref: "#/components/schemas/Millimes" }
+              examples:
+                found:
+                  value:
+                    recipients:
+                      - { id: P-104871, name: Ines Gharbi, role: player, status: active, balanceMillimes: 230000 }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+
+  /office/transfers:
+    post:
+      operationId: sendFunds
+      summary: Send money to anyone below — a super admin's or admin's balance, a player's cash — as a transfer, TX- (owner, super admin; Idempotency-Key)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [toId, amountMillimes, note]
+              properties:
+                toId: { type: string }
+                amountMillimes: { $ref: "#/components/schemas/Millimes" }
+                note: { type: string, maxLength: 200 }
+      responses:
+        "201":
+          description: Sent (TX-); the actor's balance after
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Moved" }
+              examples:
+                sent: { value: { ref: TX-90413, balanceMillimes: 1600000000 } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+
+  /office/transfers/take-back:
+    post:
+      operationId: takeBackFunds
+      summary: Take money back from an account directly below (Idempotency-Key)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fromId, amountMillimes]
+              properties:
+                fromId: { type: string }
+                amountMillimes: { $ref: "#/components/schemas/Millimes" }
+      responses:
+        "201":
+          description: Taken back (TX-, kind take_back)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Moved" }
+              examples:
+                takenBack: { value: { ref: TX-90414, balanceMillimes: 1700000000 } }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+
+  /office/funds-requests:
+    post:
+      operationId: askFunds
+      summary: Ask the level above for funds (super admin, admin); asking again while one is open updates it
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amountMillimes, note]
+              properties:
+                amountMillimes: { $ref: "#/components/schemas/Millimes" }
+                note: { type: string, maxLength: 200 }
+      responses:
+        "201":
+          description: Open request (RQ-)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FundsAsked" }
+              examples:
+                asked: { value: { ref: RQ-2042, amountMillimes: 250000000 } }
+        "400": { $ref: "#/components/responses/Problem" }
+
+  /office/funds-requests/{ref}/fill:
+    post:
+      operationId: fillFundsRequest
+      summary: Send the amount a request asks for, once (Idempotency-Key); an answered request is 409 CONFLICT
+      parameters:
+        - { name: ref, in: path, required: true, schema: { type: string } }
+      responses:
+        "201":
+          description: Filled (TX-)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Moved" }
+              examples:
+                filled: { value: { ref: TX-90415, balanceMillimes: 1350000000 } }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+
+  /office/funds-requests/{ref}/decline:
+    post:
+      operationId: declineFundsRequest
+      summary: Answer a request without sending anything
+      parameters:
+        - { name: ref, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Declined
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RequestDeclined" }
+              examples:
+                declined: { value: { ref: RQ-2041, status: declined } }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+
+  /office/super-admins:
+    post:
+      operationId: createSuperAdmin
+      summary: Create a super admin (owner; Idempotency-Key); the starting password is changed at first sign-in
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, region, mobile, password, openingFundsMillimes]
+              properties:
+                name: { type: string }
+                region: { type: string }
+                mobile: { type: string }
+                password: { type: string, minLength: 8 }
+                openingFundsMillimes: { $ref: "#/components/schemas/Millimes" }
+      responses:
+        "201":
+          description: Created; ref when opening funds were sent
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccountCreated" }
+              examples:
+                created: { value: { id: SA-04, balanceMillimes: 1850000000 } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+
+  /office/admins:
+    post:
+      operationId: createAdmin
+      summary: Open a counter (super admin; Idempotency-Key), with optional opening funds
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [adminName, address, governorate, managerName, mobile, password, openingFundsMillimes]
+              properties:
+                adminName: { type: string }
+                address: { type: string }
+                governorate: { type: string }
+                managerName: { type: string }
+                mobile: { type: string }
+                password: { type: string, minLength: 8 }
+                openingFundsMillimes: { $ref: "#/components/schemas/Millimes" }
+      responses:
+        "201":
+          description: Created; ref when opening funds were sent
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccountCreated" }
+              examples:
+                created: { value: { id: "0179", ref: TX-90416, balanceMillimes: 1182000000 } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+
+  /office/players:
+    post:
+      operationId: createPlayer
+      summary: Register a player at the counter (admin; Idempotency-Key), 18 or older, no ID number
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fullName, dob, mobile, password, firstTopUpMillimes]
+              properties:
+                fullName: { type: string }
+                dob: { type: string, format: date }
+                mobile: { type: string }
+                email: { type: string }
+                password: { type: string, minLength: 8 }
+                firstTopUpMillimes: { $ref: "#/components/schemas/Millimes" }
+      responses:
+        "201":
+          description: Created; ref when a first top-up was made (TP-)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccountCreated" }
+              examples:
+                created: { value: { id: P-104872, ref: TP-55822, balanceMillimes: 58630000 } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+    get:
+      operationId: listCounterPlayers
+      summary: Everyone registered at this counter, newest first, with the chip counts; today = staked today (Tunis), by a bet or a casino debit; on a break = a break or a self-exclusion running (admin)
+      parameters:
+        - { name: filter, in: query, schema: { type: string, enum: [all, today, onBreak] } }
+        - { name: q, in: query, schema: { type: string } }
+        - { name: cursor, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200 } }
+      responses:
+        "200":
+          description: Players
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlayerList" }
+              examples:
+                counter:
+                  value:
+                    players:
+                      - { id: P-106231, name: Amine Ben Ali, maskedMobile: "+216 •• ••• 917", cashMillimes: 20000, lastTopUpAt: "2026-10-17T18:05:00Z", device: null, status: new, createdAt: "2026-10-17T18:04:00Z" }
+                      - { id: P-104233, name: Yassine Mansouri, maskedMobile: "+216 •• ••• 456", cashMillimes: 1250000, lastTopUpAt: "2026-10-17T17:02:00Z", device: { label: Windows · Chrome, ip: "41.226.•••.77" }, status: active, createdAt: "2026-09-02T10:00:00Z" }
+                      - { id: P-105022, name: Mehdi Jaziri, maskedMobile: "+216 •• ••• 120", cashMillimes: 0, lastTopUpAt: null, device: null, status: active, createdAt: "2026-08-11T10:00:00Z" }
+                    counts: { all: 139, today: 41, onBreak: 0 }
+        "400": { $ref: "#/components/responses/Problem" }
+
+  /office/network:
+    get:
+      operationId: getNetwork
+      summary: Super admins with their counters, balances and player counts (owner; a super admin sees itself)
+      parameters:
+        - { name: q, in: query, schema: { type: string }, description: ID or name }
+      responses:
+        "200":
+          description: The network
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Network" }
+              examples:
+                owner:
+                  value:
+                    superAdmins:
+                      - id: SA-01
+                        name: Tunis North
+                        status: active
+                        balanceMillimes: 1232000000
+                        players: 250
+                        admins:
+                          - { id: "0142", name: Ariana Soghra, status: active, balanceMillimes: 58880000, players: 138 }
+                          - { id: "0157", name: Ennasr, status: paused, balanceMillimes: 39200000, players: 112 }
+
+  /office/accounts:
+    get:
+      operationId: listAccounts
+      summary: Accounts below the actor, newest first (owner, super admin)
+      parameters:
+        - { name: role, in: query, schema: { type: string, enum: [super_admin, admin, player] } }
+        - { name: status, in: query, schema: { type: string, enum: [active, paused, closed] } }
+        - { name: q, in: query, schema: { type: string }, description: Name, public ID or mobile }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: One page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccountPage" }
+              examples:
+                page:
+                  value:
+                    accounts:
+                      - id: P-104233
+                        name: Yassine Mansouri
+                        role: player
+                        status: active
+                        createdAt: "2026-09-02T10:15:00Z"
+                        reportsTo: { id: "0142", name: Ariana Soghra, role: admin }
+                        lastSignInAt: "2026-10-17T17:31:00Z"
+                        device: { label: iPhone · App, ip: "102.157.•••.9" }
+                    nextCursor: MjAyNi0wOS0wMlQxMDoxNTowMFp8UC0xMDQyMzM
+        "400": { $ref: "#/components/responses/Problem" }
+
+  /office/accounts/{id}:
+    get:
+      operationId: getAccount
+      summary: One account below the actor, with its wallets
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The account
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Account" }
+              examples:
+                counter:
+                  value:
+                    id: "0142"
+                    name: Ariana Soghra
+                    role: admin
+                    status: active
+                    createdAt: "2026-06-01T09:00:00Z"
+                    reportsTo: { id: SA-01, name: Tunis North, role: super_admin }
+                    wallets: [{ kind: balance, balanceMillimes: 58880000 }]
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /office/accounts/{id}/sign-out:
+    post:
+      operationId: signAccountOut
+      summary: End every session of an account below the actor (owner, super admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Signed out
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccountRef" }
+              examples:
+                done: { value: { id: P-104233 } }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /office/accounts/{id}/pause:
+    post:
+      operationId: pauseAccount
+      summary: Pause an account (owner any below; super admin its admins); every session ends
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Paused
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccountStatus" }
+              examples:
+                paused: { value: { id: "0305", status: paused } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+
+  /office/accounts/{id}/resume:
+    post:
+      operationId: resumeAccount
+      summary: Resume a paused account
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Active again
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccountStatus" }
+              examples:
+                resumed: { value: { id: "0305", status: active } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+
+  /office/ledger:
+    get:
+      operationId: getLedger
+      summary: "The actor's ledger, newest first (owner: network; super admin: region; admin: counter)"
+      parameters:
+        - { name: events, in: query, schema: { type: string }, description: "Comma-separated chips: TX, TP, DP, WD, CC, CB, RQ, PW, SI" }
+        - { name: q, in: query, schema: { type: string } }
+        - { name: from, in: query, schema: { type: string, format: date }, description: Tunis day, included }
+        - { name: to, in: query, schema: { type: string, format: date }, description: Tunis day, included }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: One page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LedgerPage" }
+              examples:
+                page:
+                  value:
+                    rows:
+                      - { at: "2026-10-17T09:12:00Z", type: TX, kind: transfer, ref: TX-90413, by: { id: OWNER, name: Owner }, from: { id: OWNER, name: Owner }, to: { id: SA-01, name: Tunis North }, amountMillimes: 250000000, note: Weekend float }
+                      - { at: "2026-10-17T08:40:00Z", type: RQ, kind: funds_request, ref: RQ-2041, by: { id: SA-02, name: Sahel }, from: { id: SA-02, name: Sahel }, to: { id: OWNER, name: Owner }, amountMillimes: 250000000, note: Weekend derby, status: open }
+                      - { at: "2026-10-17T07:55:00Z", type: SI, kind: sign_in, ref: SI-77120, by: { id: P-104233, name: Yassine Mansouri }, to: { id: P-104233, name: Yassine Mansouri }, note: "Windows · Chrome · 41.226.•••.77", status: device_in_use }
+        "400": { $ref: "#/components/responses/Problem" }
+
+  /office/ledger.csv:
+    get:
+      operationId: exportLedger
+      summary: The same filters, every row, as CSV (UTF-8 BOM, CRLF between lines, every cell quoted)
+      responses:
+        "200":
+          description: The file
+          content:
+            text/csv:
+              schema: { type: string }
+
+  /office/settings:
+    get:
+      operationId: getSettings
+      summary: The owner's settings and which are still placeholders (owner)
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SettingsBody" }
+              examples:
+                current: { $ref: "#/components/examples/SettingsBody" }
+    put:
+      operationId: updateSettings
+      summary: Save the whole document; changed sections are versioned and audited; null keeps a placeholder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Settings" }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SettingsBody" }
+              examples:
+                saved: { $ref: "#/components/examples/SettingsBody" }
+        "400": { $ref: "#/components/responses/Problem" }
+
+  /office/jackpot:
+    get:
+      operationId: getJackpotWeeks
+      summary: >-
+        The weekly jackpot: the running week, the next one when saved and the last 20 past, each tier with its winner
+        once won; never the drop moments (owner)
+      responses:
+        "200":
+          description: The weeks
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [past]
+                properties:
+                  current: { $ref: "#/components/schemas/JackpotWeek" }
+                  next: { $ref: "#/components/schemas/JackpotWeek" }
+                  past: { type: array, items: { $ref: "#/components/schemas/JackpotWeek" } }
+              examples:
+                running: { value: { current: { startsAt: "2026-11-29T18:00:00Z", endsAt: "2026-12-06T18:00:00Z", stakeShareBP: 100, drops: [{ tier: minor, amountMillimes: 2500000, currentMillimes: 2512500 }, { tier: major, amountMillimes: 7500000, currentMillimes: 7537500 }] }, past: [{ startsAt: "2026-11-22T18:00:00Z", endsAt: "2026-11-29T18:00:00Z", stakeShareBP: 0, drops: [{ tier: minor, amountMillimes: 2500000, currentMillimes: 2500000, wonBy: PL-1001, game: Bulldog Bonanza, wonAt: "2026-11-24T21:14:00Z" }, { tier: major, amountMillimes: 7500000, currentMillimes: 7500000, wonBy: PL-1007, game: Mega Bone, wonAt: "2026-11-28T09:02:00Z" }] }] } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: saveJackpotWeek
+      summary: >-
+        Save a week of jackpot (owner; Idempotency-Key). It starts now, or when the running week ends, one week ahead at
+        most (409 CONFLICT, reason NEXT_SAVED). Minor gets minorPercent of the total (floored), Major the rest; each
+        tier drops on a random real-money casino stake within the week, paid to the winner's cash. Each tier grows with
+        its part of stakeShareBP of every real-money casino stake in its week (split as the amounts are); without it,
+        the week doesn't grow
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [totalMillimes, minorPercent]
+              properties:
+                totalMillimes: { $ref: "#/components/schemas/Millimes" }
+                minorPercent: { type: integer, minimum: 1, maximum: 99 }
+                stakeShareBP: { type: integer, minimum: 0, maximum: 1000, default: 0, description: "The week's share of each stake, in basis points (100 = 1 %)" }
+      responses:
+        "201":
+          description: The week saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JackpotWeek" }
+              examples:
+                saved: { value: { startsAt: "2026-11-29T18:00:00Z", endsAt: "2026-12-06T18:00:00Z", stakeShareBP: 100, drops: [{ tier: minor, amountMillimes: 2500000, currentMillimes: 2500000 }, { tier: major, amountMillimes: 7500000, currentMillimes: 7500000 }] } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /office/rtp:
+    get:
+      operationId: getRtp
+      summary: RTP guardrails, network target and per-game targets (owner)
+      responses:
+        "200":
+          description: RTP
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Rtp" }
+              examples:
+                current: { value: { floorBP: 9200, ceilingBP: 9800, targetBP: 9600, cooldownMinutes: 10, overrides: { bulldog-bonanza: 9400 }, twoStep: true, history: [{ version: 4, at: "2026-10-12T09:12:00Z", before: { floorBP: 9200, ceilingBP: 9800, targetBP: 9500, cooldownMinutes: 10, overrides: { bulldog-bonanza: 9400 } }, after: { floorBP: 9200, ceilingBP: 9800, targetBP: 9600, cooldownMinutes: 10, overrides: { bulldog-bonanza: 9400 }, twoStep: true } }, { version: 3, at: "2026-10-03T17:40:00Z", before: { floorBP: 9200, ceilingBP: 9800, targetBP: 9500, cooldownMinutes: 10 }, after: { floorBP: 9200, ceilingBP: 9800, targetBP: 9500, cooldownMinutes: 10, overrides: { bulldog-bonanza: 9400 } } }], games: [{ slug: bulldog-bonanza, title: Bulldog Bonanza, kind: slots, variants: [9200, 9400, 9600], rtpBP: 9400, editable: true }, { slug: crash-kennel, title: Crash Kennel, kind: crash, variants: [9200, 9400, 9600], rtpBP: 9600, editable: true }, { slug: blackjack-vip, title: Blackjack VIP, kind: live, variants: [9730], rtpBP: 9730, editable: false }] } }
+    put:
+      operationId: updateRtp
+      summary: Save RTP; every target sits inside [floor, ceiling]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Rtp" }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Rtp" }
+              examples:
+                saved: { value: { floorBP: 9200, ceilingBP: 9800, targetBP: 9600, cooldownMinutes: 10, overrides: { bulldog-bonanza: 9400 }, twoStep: true, history: [{ version: 4, at: "2026-10-12T09:12:00Z", before: { floorBP: 9200, ceilingBP: 9800, targetBP: 9500, cooldownMinutes: 10, overrides: { bulldog-bonanza: 9400 } }, after: { floorBP: 9200, ceilingBP: 9800, targetBP: 9600, cooldownMinutes: 10, overrides: { bulldog-bonanza: 9400 }, twoStep: true } }, { version: 3, at: "2026-10-03T17:40:00Z", before: { floorBP: 9200, ceilingBP: 9800, targetBP: 9500, cooldownMinutes: 10 }, after: { floorBP: 9200, ceilingBP: 9800, targetBP: 9500, cooldownMinutes: 10, overrides: { bulldog-bonanza: 9400 } } }], games: [{ slug: bulldog-bonanza, title: Bulldog Bonanza, kind: slots, variants: [9200, 9400, 9600], rtpBP: 9400, editable: true }, { slug: crash-kennel, title: Crash Kennel, kind: crash, variants: [9200, 9400, 9600], rtpBP: 9600, editable: true }, { slug: blackjack-vip, title: Blackjack VIP, kind: live, variants: [9730], rtpBP: 9730, editable: false }] } }
+        "400": { $ref: "#/components/responses/Problem" }
+
+  /office/rtp/player-flags:
+    put:
+      operationId: setPlayerReturnFlags
+      summary: >-
+        The per-player RTP report's flags, in basis points: a player's real return below playerMinBP or above
+        playerMaxBP is flagged; one left out is cleared; 0 ≤ min < max ≤ 1 000 000. The RTP page's main save keeps them.
+        Answers as GET /office/rtp (owner)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                playerMinBP: { type: integer }
+                playerMaxBP: { type: integer }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Rtp" }
+              examples:
+                saved: { value: { floorBP: 9200, ceilingBP: 9800, targetBP: 9600, cooldownMinutes: 10, playerMinBP: 8000, playerMaxBP: 15000, games: [{ slug: bulldog-bonanza, title: Bulldog Bonanza, kind: slots, variants: [9200, 9400, 9600], rtpBP: 9400, editable: true }] } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+  /office/rtp/players:
+    get:
+      operationId: listPlayerReturns
+      summary: >-
+        Each player's real return over the last 7, 30 or 90 days, from settled real-money rounds (demo play and jackpot
+        prizes aren't rounds): flagged outside the owner's min/max once 50 TND or more was staked; flagged first, then
+        by staked; the first 200 (owner)
+      parameters:
+        - { name: days, in: query, schema: { type: integer, enum: [7, 30, 90], default: 7 } }
+      responses:
+        "200":
+          description: The players' returns
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [days, players]
+                properties:
+                  days: { type: integer }
+                  playerMinBP: { type: [integer, "null"] }
+                  playerMaxBP: { type: [integer, "null"] }
+                  players:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name, counter, rounds, stakedMillimes, wonMillimes, flagged]
+                      properties:
+                        id: { type: string }
+                        name: { type: string }
+                        counter: { type: string, description: The player's counter (public ID) }
+                        rounds: { type: integer }
+                        stakedMillimes: { $ref: "#/components/schemas/Millimes" }
+                        wonMillimes: { $ref: "#/components/schemas/Millimes" }
+                        rtpBP: { type: integer, description: "won × 10 000 ÷ staked, floored; absent when nothing was staked" }
+                        flagged: { type: boolean }
+              examples:
+                week: { value: { days: 7, playerMinBP: 8000, playerMaxBP: 15000, players: [{ id: PL-1002, name: Amira Ben Salah, counter: "0142", rounds: 84, stakedMillimes: 120000, wonMillimes: 246500, rtpBP: 20541, flagged: true }, { id: PL-1001, name: Yassine Mansouri, counter: "0142", rounds: 212, stakedMillimes: 380000, wonMillimes: 361200, rtpBP: 9505, flagged: false }] } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+  /office/rtp/players/{id}:
+    get:
+      operationId: listPlayerGameReturns
+      summary: One player's real return by game over the last 7, 30 or 90 days, by staked (owner); 404 for an ID that isn't a player's
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: days, in: query, schema: { type: integer, enum: [7, 30, 90], default: 7 } }
+      responses:
+        "200":
+          description: The player's games
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [days, games]
+                properties:
+                  days: { type: integer }
+                  games:
+                    type: array
+                    items:
+                      type: object
+                      required: [slug, title, rounds, stakedMillimes, wonMillimes]
+                      properties:
+                        slug: { type: string }
+                        title: { type: string }
+                        rounds: { type: integer }
+                        stakedMillimes: { $ref: "#/components/schemas/Millimes" }
+                        wonMillimes: { $ref: "#/components/schemas/Millimes" }
+                        rtpBP: { type: integer }
+              examples:
+                games: { value: { days: 7, games: [{ slug: bulldog-bonanza, title: Bulldog Bonanza, rounds: 60, stakedMillimes: 90000, wonMillimes: 214000, rtpBP: 23777 }, { slug: crash-kennel, title: Crash Kennel, rounds: 24, stakedMillimes: 30000, wonMillimes: 32500, rtpBP: 10833 }] } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /office/me/password:
+    post:
+      operationId: changeOwnerPassword
+      summary: The owner's new password, with the current one and an authenticator code
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current, next, totpCode]
+              properties:
+                current: { type: string }
+                next: { type: string, minLength: 8 }
+                totpCode: { type: string }
+      responses:
+        "200":
+          description: Changed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PasswordChanged" }
+              examples:
+                changed: { value: { changed: true } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  # ---- Reports (M5): from report_daily, per Tunis business day --------------------------------------------
+  /office/overview:
+    get:
+      operationId: getOverview
+      summary: Own balance, who is below, open funds requests and today's totals (owner, super admin, admin)
+      responses:
+        "200":
+          description: Overview
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Overview" }
+              examples:
+                superAdmin:
+                  value:
+                    balanceMillimes: 1232000000
+                    superAdmins: 0
+                    admins: 5
+                    players: 612
+                    openRequests: 1
+                    holdings: { superAdminsMillimes: 0, adminsMillimes: 252640000, playersMillimes: 980400000 }
+                    today: { topUpsMillimes: 4250000, depositsMillimes: 0, withdrawalsMillimes: 0, cashOutsMillimes: 0, stakesMillimes: 0, winsMillimes: 0, ggrMillimes: 0, cashbackMillimes: 0, playersActive: 37 }
+
+  /office/reports/gaming:
+    get:
+      operationId: getGamingReport
+      summary: >-
+        Totals for a period and one row per account directly below; play split by product and by game; and the trend,
+        a point per Tunis day (per month past 92 days), every day of the period (owner, super admin, admin)
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+      responses:
+        "200":
+          description: Report
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GamingReport" }
+              examples:
+                region:
+                  value:
+                    from: "2026-10-16"
+                    to: "2026-10-17"
+                    rows:
+                      - { id: "0142", name: Ariana Soghra, topUpsMillimes: 1250000, depositsMillimes: 0, withdrawalsMillimes: 0, cashOutsMillimes: 0, stakesMillimes: 182400000, winsMillimes: 168000000, ggrMillimes: 14400000, cashbackMillimes: 900000, playersActive: 12 }
+                    totals: { topUpsMillimes: 1250000, depositsMillimes: 0, withdrawalsMillimes: 0, cashOutsMillimes: 0, stakesMillimes: 182400000, winsMillimes: 168000000, ggrMillimes: 14400000, cashbackMillimes: 900000, playersActive: 12 }
+                    products:
+                      - { product: sports, stakesMillimes: 64000000, winsMillimes: 58000000, ggrMillimes: 6000000, rounds: 410 }
+                      - { product: casino, stakesMillimes: 98400000, winsMillimes: 91000000, ggrMillimes: 7400000, rounds: 5120 }
+                      - { product: liveCasino, stakesMillimes: 20000000, winsMillimes: 16500000, ggrMillimes: 3500000, rounds: 260 }
+                      - { product: jackpot, stakesMillimes: 0, winsMillimes: 2500000, ggrMillimes: -2500000, rounds: 0 }
+                    games:
+                      - { product: casino, game: bulldog-bonanza, title: Bulldog Bonanza, stakesMillimes: 60200000, winsMillimes: 55400000, ggrMillimes: 4800000, rounds: 3010 }
+                      - { product: casino, game: crash-kennel, title: Crash Kennel, stakesMillimes: 38200000, winsMillimes: 35600000, ggrMillimes: 2600000, rounds: 2110 }
+                      - { product: liveCasino, game: blackjack-vip, title: Blackjack VIP, stakesMillimes: 20000000, winsMillimes: 16500000, ggrMillimes: 3500000, rounds: 260 }
+                    series:
+                      unit: day
+                      points:
+                        - { date: "2026-10-16", stakesMillimes: 88000000, winsMillimes: 82100000, ggrMillimes: 5900000 }
+                        - { date: "2026-10-17", stakesMillimes: 94400000, winsMillimes: 85900000, ggrMillimes: 8500000 }
+        "400": { $ref: "#/components/responses/Problem" }
+
+  /office/reports/transfers:
+    get:
+      operationId: getTransfersReport
+      summary: Per account directly below, what it received, what was taken back, what it sent on down (owner, super admin)
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+      responses:
+        "200":
+          description: Report
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TransfersReport" }
+              examples:
+                network:
+                  value:
+                    from: "2026-10-17"
+                    to: "2026-10-17"
+                    rows:
+                      - { id: SA-01, name: Tunis North, balanceMillimes: 1232000000, sentMillimes: 250000000, takenBackMillimes: 0, sentDownMillimes: 180000000 }
+        "400": { $ref: "#/components/responses/Problem" }
+
+  /office/reports/counter-games:
+    get:
+      operationId: getCounterGamesReport
+      summary: A counter's players, day by day (admin)
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+      responses:
+        "200":
+          description: Report
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CounterGamesReport" }
+              examples:
+                counter:
+                  value:
+                    from: "2026-10-11"
+                    to: "2026-10-17"
+                    days: [{ date: "2026-10-17", stakesMillimes: 0, winsMillimes: 0, ggrMillimes: 0, topUpsMillimes: 1250000, cashOutsMillimes: 360000, playersActive: 12 }]
+
+  /office/reports/games/{game}:
+    get:
+      operationId: getGameReport
+      summary: >-
+        One game's play over the caller's subtree for a period: its totals, its days (newest first) and one row per
+        account directly below; 404 for a slug no game has (owner, super admin, admin)
+      parameters:
+        - { name: game, in: path, required: true, schema: { type: string } }
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+      responses:
+        "200":
+          description: The game's report
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [from, to, game, title, totals, days, rows]
+                properties:
+                  from: { type: string, format: date }
+                  to: { type: string, format: date }
+                  game: { type: string }
+                  title: { type: string }
+                  totals: { $ref: "#/components/schemas/Play" }
+                  days:
+                    type: array
+                    items:
+                      allOf:
+                        - { $ref: "#/components/schemas/Play" }
+                        - { type: object, required: [date], properties: { date: { type: string, format: date } } }
+                  rows:
+                    type: array
+                    items:
+                      allOf:
+                        - { $ref: "#/components/schemas/Play" }
+                        - { type: object, required: [id, name], properties: { id: { type: string }, name: { type: string } } }
+              examples:
+                game:
+                  value:
+                    from: "2026-10-16"
+                    to: "2026-10-17"
+                    game: bulldog-bonanza
+                    title: Bulldog Bonanza
+                    totals: { stakesMillimes: 60200000, winsMillimes: 55400000, ggrMillimes: 4800000, rounds: 3010 }
+                    days:
+                      - { date: "2026-10-17", stakesMillimes: 31200000, winsMillimes: 28100000, ggrMillimes: 3100000, rounds: 1560 }
+                      - { date: "2026-10-16", stakesMillimes: 29000000, winsMillimes: 27300000, ggrMillimes: 1700000, rounds: 1450 }
+                    rows:
+                      - { id: SA-01, name: Tunis North, stakesMillimes: 60200000, winsMillimes: 55400000, ggrMillimes: 4800000, rounds: 3010 }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /office/counter:
+    get:
+      operationId: getCounterDashboard
+      summary: The counter's float, today's drawer (Tunis day), its latest moves at the desk and the codes waiting here, without their digits (admin)
+      responses:
+        "200":
+          description: Dashboard
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CounterDashboard" }
+              examples:
+                counter:
+                  value:
+                    floatMillimes: 58880000
+                    drawer: { takenMillimes: 560000, paidMillimes: 160000, inDrawerMillimes: 400000 }
+                    latest:
+                      - { kind: topUp, ref: TP-55821, at: "2026-10-17T17:02:00Z", playerId: P-104233, playerName: Yassine Mansouri, amountMillimes: 160000 }
+                      - { kind: cashOut, ref: WD-77310, at: "2026-10-17T16:40:00Z", playerId: P-105310, playerName: Nour Ben Salah, amountMillimes: -96000 }
+                      - { kind: code, ref: CC-20915, at: "2026-10-17T14:12:00Z", playerId: P-105877, playerName: Rania Masmoudi, amountMillimes: -64000 }
+                    waitingCodes:
+                      - { ref: CC-21004, playerId: P-104233, playerName: Yassine Mansouri, amountMillimes: 200000, createdAt: "2026-10-17T17:58:00Z", expiresAt: "2026-10-18T17:58:00Z" }
+                      - { ref: CC-20988, playerId: P-105602, playerName: Walid Hammami, amountMillimes: 150000, createdAt: "2026-10-17T16:12:00Z", expiresAt: "2026-10-18T16:12:00Z" }
+
+  /office/counter/players:
+    get:
+      operationId: searchCounterPlayers
+      summary: The counter's own players matching q (name, ID, or the mobile through its blind index), 50 at most (admin)
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Players
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CounterPlayers" }
+              examples:
+                players:
+                  value:
+                    players:
+                      - { id: P-104233, name: Yassine Mansouri, status: active, maskedMobile: "+216 •• ••• 456", cashMillimes: 1250000, holdMillimes: 0, debtMillimes: 0 }
+                      - { id: P-104871, name: Ines Gharbi, status: active, maskedMobile: "+216 •• ••• 781", cashMillimes: 180000, holdMillimes: 0, debtMillimes: 0 }
+                      - { id: P-105310, name: Nour Ben Salah, status: active, maskedMobile: "+216 •• ••• 902", cashMillimes: 680000, holdMillimes: 0, debtMillimes: 0 }
+
+  /office/counter/players/{id}:
+    get:
+      operationId: getCounterPlayer
+      summary: One of the counter's own players; anyone else's answers 404 (admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Player
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CounterPlayer" }
+              examples:
+                player:
+                  value:
+                    { id: P-104871, name: Ines Gharbi, status: active, maskedMobile: "+216 •• ••• 781", cashMillimes: 180000, holdMillimes: 0, debtMillimes: 0,
+                      cashback: { pendingEstimateMillimes: 1234, payoutAt: "2026-10-18T08:00:00Z", withdrawalCancels: true } }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /office/counter/top-ups:
+    post:
+      operationId: counterTopUp
+      summary: Cash taken at the desk; the counter's float moves to the player (owed debt first), TP-, and today's drawer counts it (admin; Idempotency-Key)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [playerId, amountMillimes]
+              properties:
+                playerId: { type: string }
+                amountMillimes: { $ref: "#/components/schemas/Millimes" }
+      responses:
+        "201":
+          description: Topped up
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TopUpDone" }
+              examples:
+                done: { value: { ref: TP-55822, playerCashMillimes: 230000, floatMillimes: 58830000 } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+
+  /office/counter/cash-outs:
+    post:
+      operationId: counterCashOut
+      summary: Pays the counter's player out in one step (no SMS code); their cash goes to the counter's float, WD- (channel counter), and today's drawer counts it (admin; Idempotency-Key)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [playerId, amountMillimes]
+              properties:
+                playerId: { type: string }
+                amountMillimes: { $ref: "#/components/schemas/Millimes" }
+      responses:
+        "201":
+          description: Paid out
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PaidOut" }
+              examples:
+                paid: { value: { ref: WD-77311, amountMillimes: 100000, playerCashMillimes: 80000, floatMillimes: 58980000, drawer: { takenMillimes: 560000, paidMillimes: 260000, inDrawerMillimes: 300000 } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+
+  /office/counter/codes/check:
+    post:
+      operationId: checkCashOutCode
+      summary: The waiting code typed at this counter (amount, player, reference); wrong codes count toward the staff session's lock (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string }
+      responses:
+        "200":
+          description: The waiting code
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CheckedCode" }
+              examples:
+                found: { value: { ref: CC-21004, playerId: P-104233, playerName: Yassine Mansouri, amountMillimes: 200000, createdAt: "2026-10-17T17:58:00Z", expiresAt: "2026-10-18T17:58:00Z" } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "410": { $ref: "#/components/responses/Problem" }
+        "423": { $ref: "#/components/responses/Problem" }
+
+  /office/counter/codes/{ref}/pay:
+    post:
+      operationId: payCashOutCode
+      summary: Pays a waiting code (typed again) from the player's hold to the counter's float, CC-; today's drawer counts it (admin; Idempotency-Key)
+      parameters:
+        - { name: ref, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string }
+      responses:
+        "201":
+          description: Paid out
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PaidOut" }
+              examples:
+                paid: { value: { ref: CC-21010, codeRef: CC-21004, amountMillimes: 200000, playerCashMillimes: 1050000, floatMillimes: 59080000, drawer: { takenMillimes: 560000, paidMillimes: 360000, inDrawerMillimes: 200000 } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "410": { $ref: "#/components/responses/Problem" }
+        "423": { $ref: "#/components/responses/Problem" }
+
+  /office/payments:
+    get:
+      operationId: listPaymentsQueue
+      summary: >-
+        The owner's payments queue (O15), oldest first, at most 200: payouts the provider left to us (manual), payouts it
+        hasn't answered for 15 minutes (unsent), and flagged payments (owner)
+      responses:
+        "200":
+          description: The queue
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/QueuedPayment" } }
+              examples:
+                waiting:
+                  value:
+                    items:
+                      - { ref: WD-11803, direction: withdrawal, method: bank, amountMillimes: 200000, status: manual, flag: null, playerId: P-104233, playerName: Yassine Mansouri, createdAt: "2026-10-17T18:05:00Z" }
+                      - { ref: DP-30419, direction: deposit, method: card, amountMillimes: 50000, status: pending, flag: amount_mismatch, playerId: P-104233, playerName: Yassine Mansouri, createdAt: "2026-10-17T18:09:00Z" }
+        "403": { $ref: "#/components/responses/Problem" }
+
+  /office/withdrawals/{ref}/paid:
+    post:
+      operationId: markWithdrawalPaid
+      summary: >-
+        The owner books a payout as paid (the hold goes to the gateway), as the provider's webhook would: one left to us,
+        or unanswered for 15 minutes, and not flagged; otherwise 409 PAYMENT_NOT_OPEN (owner; Idempotency-Key; audited)
+      parameters:
+        - { name: ref, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Paid
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PayoutClosed" }
+              examples:
+                paid: { value: { ref: WD-11803, status: succeeded } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+
+  /office/withdrawals/{ref}/failed:
+    post:
+      operationId: markWithdrawalFailed
+      summary: >-
+        The owner books a payout as failed (the hold goes back to the player's cash), on the same terms as paid (owner;
+        Idempotency-Key; audited)
+      parameters:
+        - { name: ref, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Failed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PayoutClosed" }
+              examples:
+                failed: { value: { ref: WD-11803, status: failed } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+
+  /deposits:
+    post:
+      operationId: createDeposit
+      summary: >-
+        Opens a deposit with the payment provider and returns its hosted page (redirectUrl), where the player pays. Nothing
+        is credited until the provider's verified webhook; no deposit limit beyond the provider's own range; refused on a
+        break or self-excluded; 503 PROVIDER_UNAVAILABLE without a provider (player; Idempotency-Key)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [method, amountMillimes]
+              properties:
+                method: { type: string, enum: [card, eWallet, mobile, bank, voucher] }
+                amountMillimes: { $ref: "#/components/schemas/Millimes" }
+                bonusCode: { type: string, description: "Accepted; applied once bonuses exist (M12)" }
+      responses:
+        "201":
+          description: The deposit, waiting for the provider
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Deposit" }
+              examples:
+                opened: { value: { ref: DP-30418, status: pending, method: card, amountMillimes: 50000, redirectUrl: /api/dev/pay/DP-30418, createdAt: "2026-10-17T18:02:00Z" } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /deposits/{ref}:
+    get:
+      operationId: getDeposit
+      summary: One of the player's deposits, which the return page asks for until the provider has answered (player)
+      parameters:
+        - { name: ref, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The deposit
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Deposit" }
+              examples:
+                credited: { value: { ref: DP-30418, status: succeeded, method: card, amountMillimes: 50000, redirectUrl: /api/dev/pay/DP-30418, createdAt: "2026-10-17T18:02:00Z" } }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /withdrawals:
+    post:
+      operationId: createWithdrawal
+      summary: >-
+        Pays cash out through the payment provider: the amount is held until the provider reports the payout (movements
+        show it pending). Refused while owing money (DEBT_OUTSTANDING) or beyond the cash
+        (INSUFFICIENT_FUNDS); outside the counter's daily limit; 503
+        PROVIDER_UNAVAILABLE without a provider (player; Idempotency-Key)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [method, amountMillimes]
+              properties:
+                method: { type: string, enum: [card, mobile, bank] }
+                amountMillimes: { $ref: "#/components/schemas/Millimes" }
+      responses:
+        "201":
+          description: The withdrawal, held and sent to the provider
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Withdrawal" }
+              examples:
+                sent: { value: { ref: WD-11803, status: pending, method: bank, amountMillimes: 200000, createdAt: "2026-10-17T18:05:00Z" } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /cash-out-codes:
+    post:
+      operationId: requestCashOutCode
+      summary: A 6-digit code for an amount, held from cash, collected at the player's own counter; the digits come back only here and from a resend (player; Idempotency-Key)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amountMillimes]
+              properties:
+                amountMillimes: { $ref: "#/components/schemas/Millimes" }
+      responses:
+        "201":
+          description: The code
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CashOutCode" }
+              examples:
+                made: { value: { ref: CC-21011, code: "482917", amountMillimes: 200000, createdAt: "2026-10-17T17:58:00Z", expiresAt: "2026-10-18T17:58:00Z", counter: { id: "0142", name: Ariana Soghra } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+
+  /cash-out-codes/current:
+    get:
+      operationId: getCurrentCashOutCode
+      summary: The player's waiting code, without its digits; 404 when there is none (player)
+      responses:
+        "200":
+          description: The waiting code
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CashOutCode" }
+              examples:
+                waiting: { value: { ref: CC-21011, amountMillimes: 200000, createdAt: "2026-10-17T17:58:00Z", expiresAt: "2026-10-18T17:58:00Z", counter: { id: "0142", name: Ariana Soghra } } }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /cash-out-codes/{ref}/resend:
+    post:
+      operationId: resendCashOutCode
+      summary: Texts a new code for the same reference and hold (the old one stops working), at most once a minute (player)
+      parameters:
+        - { name: ref, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The new code
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CashOutCode" }
+              examples:
+                resent: { value: { ref: CC-21011, code: "715302", amountMillimes: 200000, createdAt: "2026-10-17T17:58:00Z", expiresAt: "2026-10-18T17:58:00Z", counter: { id: "0142", name: Ariana Soghra } } }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "410": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /cash-out-codes/{ref}:
+    delete:
+      operationId: cancelCashOutCode
+      summary: Cancels the waiting code; its amount goes back to cash, CC- (player; Idempotency-Key)
+      parameters:
+        - { name: ref, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Cancelled
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CodeCancelled" }
+              examples:
+                cancelled: { value: { ref: CC-21012, codeRef: CC-21011, amountMillimes: 200000, cashMillimes: 1250000 } }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+
+  # ── M7: the player account (plan Tasks 7.2–7.7) ──────────────────────────────────────────────────────────────
+  /counters:
+    get:
+      operationId: listSignupCounters
+      summary: The open counters of a governorate, for sign-up's counter picker (signed out)
+      parameters:
+        - { name: governorate, in: query, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Counters
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CounterOptions" }
+              examples:
+                ariana: { value: { counters: [{ id: "0142", name: Ariana Soghra, address: "14 avenue de la République, Ariana", openingHours: "9:00–22:00" }] } }
+        "400": { $ref: "#/components/responses/Problem" }
+
+  /signup/mobile-challenges:
+    post:
+      operationId: startSignupMobile
+      summary: Text a sign-up code to the mobile; the same answer whether or not it has an account (Turnstile)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mobile, turnstileToken]
+              properties: { mobile: { type: string }, turnstileToken: { type: string } }
+      responses:
+        "201":
+          description: Code texted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SignupChallenge" }
+              examples:
+                sent: { value: { challengeId: 7d5f2c1e-1b7a-4b9e-9c3d-2a6f8e0b4c11 } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /signup/mobile-challenges/{id}/verify:
+    post:
+      operationId: verifySignupMobile
+      summary: The texted code proves the mobile; 409 MOBILE_TAKEN (only now) when it already has an account
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mobile, code]
+              properties: { mobile: { type: string }, code: { type: string } }
+      responses:
+        "200":
+          description: Mobile proven; the token lives 30 minutes
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SignupVerified" }
+              examples:
+                verified: { value: { verificationToken: "k1.c2lnbnVwLXRva2VuLWV4YW1wbGU" } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "410": { $ref: "#/components/responses/Problem" }
+        "423": { $ref: "#/components/responses/Problem" }
+
+  /signup:
+    post:
+      operationId: signup
+      summary: Open the account under the chosen counter and sign in on this browser (one-device rule)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SignupRequest" }
+      responses:
+        "200":
+          description: Signed in
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+              examples:
+                player: { $ref: "#/components/examples/PlayerSession" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+
+  /me:
+    get:
+      operationId: getMe
+      summary: The signed-in player's own details, choices and counter (player)
+      responses:
+        "200":
+          description: The player
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+              examples:
+                me: { $ref: "#/components/examples/Me" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Problem" }
+    patch:
+      operationId: patchMe
+      summary: Change email, address, language, odds format or marketing; name, date of birth and governorate are locked (player)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MePatch" }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+              examples:
+                me: { $ref: "#/components/examples/Me" }
+        "400": { $ref: "#/components/responses/Problem" }
+
+  /me/verification:
+    get:
+      operationId: getVerification
+      summary: The three verification steps (player); verification never blocks a withdrawal
+      responses:
+        "200":
+          description: Verification
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Verification" }
+              examples:
+                toDo: { $ref: "#/components/examples/VerificationToDo" }
+
+  /me/verification/proof-of-address/upload-url:
+    post:
+      operationId: proofUploadUrl
+      summary: A 10-minute URL to PUT one JPG, PNG or PDF of at most 10 MB (player)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [contentType, sizeBytes]
+              properties:
+                contentType: { type: string, enum: [image/jpeg, image/png, application/pdf] }
+                sizeBytes: { type: integer, minimum: 1, maximum: 10485760 }
+      responses:
+        "200":
+          description: Upload URL
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UploadUrl" }
+              examples:
+                url:
+                  value:
+                    url: "https://fake-r2.invalid/uploads/verif/P-104233/0b7e2f4e-7a43-4b8e-9a3c-1c2d3e4f5a6b.png?X-Amz-Expires=600"
+                    objectKey: verif/P-104233/0b7e2f4e-7a43-4b8e-9a3c-1c2d3e4f5a6b.png
+                    expiresAt: "2026-10-17T18:10:00Z"
+        "400": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /me/verification/proof-of-address:
+    post:
+      operationId: submitProof
+      summary: Submit the uploaded file; it's checked, then reviewed by a person (player)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [objectKey]
+              properties: { objectKey: { type: string } }
+      responses:
+        "202":
+          description: Submitted; the check runs next
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Verification" }
+              examples:
+                checking: { $ref: "#/components/examples/VerificationChecking" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /office/verifications:
+    get:
+      operationId: listVerifications
+      summary: Proofs of address to review, oldest first, each with a 5-minute link to its checked copy (owner, O7)
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [checking, in_review, approved, rejected] } }
+      responses:
+        "200":
+          description: Documents
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VerificationQueue" }
+              examples:
+                queue:
+                  value:
+                    items:
+                      - { id: "12", contentType: image/png, status: in_review, submittedAt: "2026-10-17T18:02:00Z", url: "https://fake-r2.invalid/uploads/review/12?X-Amz-Expires=300", player: { id: P-104233, name: Yassine Mansouri, counter: "0142" } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /office/verifications/{id}/approve:
+    post:
+      operationId: approveVerification
+      summary: Approve a document in review; the player's verification completes (owner)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Approved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VerificationDecision" }
+              examples:
+                approved: { value: { id: "12", status: approved } }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+
+  /office/verifications/{id}/reject:
+    post:
+      operationId: rejectVerification
+      summary: Reject a document in review with a reason the player sees (owner)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties: { reason: { type: string, maxLength: 200 } }
+      responses:
+        "200":
+          description: Rejected
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VerificationDecision" }
+              examples:
+                rejected: { value: { id: "12", status: rejected } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+
+  /wallet:
+    get:
+      operationId: getWallet
+      summary: The balances and the waiting cash-out code (no digits); nothing is withdrawable while money is owed (player)
+      responses:
+        "200":
+          description: Wallet
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Wallet" }
+              examples:
+                wallet:
+                  value:
+                    cashMillimes: 1180000
+                    bonusMillimes: 70000
+                    holdMillimes: 200000
+                    debtMillimes: 0
+                    withdrawableMillimes: 1180000
+                    monthly: { paidMillimes: 62500000, capMillimes: 100000000, resetsAt: "2026-10-31T23:00:00Z" }
+                    code: { ref: CC-21011, amountMillimes: 200000, createdAt: "2026-10-17T17:58:00Z", expiresAt: "2026-10-18T17:58:00Z", counter: { id: "0142", name: Ariana Soghra } }
+
+  /wallet/movements:
+    get:
+      operationId: listMovements
+      summary: The player's transfer history, newest first (Tunis days, both included)
+      parameters:
+        - { name: type, in: query, schema: { type: string, enum: [deposits, cash, withdrawals, cashback] } }
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+        - { name: cursor, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200 } }
+      responses:
+        "200":
+          description: Movements
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Movements" }
+              examples:
+                history:
+                  value:
+                    rows:
+                      - { at: "2026-10-17T17:02:00Z", kind: cashTopUp, ref: TP-55821, status: completed, amountMillimes: 160000 }
+                      - { at: "2026-10-16T20:15:00Z", kind: deposit, ref: DP-30417, status: completed, amountMillimes: 50000 }
+                      - { at: "2026-10-15T18:40:00Z", kind: cashOut, ref: CC-21004, status: collected, amountMillimes: -200000 }
+                      - { at: "2026-10-13T16:10:00Z", kind: withdrawal, ref: WD-11802, status: completed, amountMillimes: -300000 }
+        "400": { $ref: "#/components/responses/Problem" }
+
+  /cashback/status:
+    get:
+      operationId: getCashbackStatus
+      summary: >-
+        What a withdrawal made now would cost in cashback: the amount the next payout would pay so far, when, and whether
+        a withdrawal now cancels it (false once one already has); payoutAt is null while the rate or time is unset (player)
+      responses:
+        "200":
+          description: Cashback status
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CashbackStatus" }
+              examples:
+                pending: { value: { pendingEstimateMillimes: 1234, payoutAt: "2026-10-18T08:00:00Z", withdrawalCancels: true } }
+        "403": { $ref: "#/components/responses/Problem" }
+
+  /wallet/statement.csv:
+    get:
+      operationId: exportStatement
+      summary: The same rows as CSV (UTF-8 BOM, CRLF, every cell quoted)
+      parameters:
+        - { name: type, in: query, schema: { type: string, enum: [deposits, cash, withdrawals, cashback] } }
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+      responses:
+        "200":
+          description: CSV
+          content:
+            text/csv:
+              schema: { type: string }
+        "400": { $ref: "#/components/responses/Problem" }
+
+  /me/safer-gambling:
+    get:
+      operationId: getSaferGambling
+      summary: Loss limit (and a pending change), reality check, break and self-exclusion (player)
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Safer" }
+              examples:
+                safer: { $ref: "#/components/examples/Safer" }
+
+  /me/safer-gambling/loss-limit:
+    put:
+      operationId: setLossLimit
+      summary: A stricter limit applies now; higher, looser or none applies after 24 hours (player)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [period, amountMillimes]
+              properties:
+                period: { type: string, enum: [day, week, month] }
+                amountMillimes: { type: [integer, "null"], minimum: 1, maximum: 9007199254740991 }
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Safer" }
+              examples:
+                safer: { $ref: "#/components/examples/Safer" }
+        "400": { $ref: "#/components/responses/Problem" }
+
+  /me/safer-gambling/reality-check:
+    put:
+      operationId: setRealityCheck
+      summary: The reminder's interval, 10–240 minutes, or none (player)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [minutes]
+              properties: { minutes: { type: [integer, "null"], minimum: 10, maximum: 240 } }
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Safer" }
+              examples:
+                safer: { $ref: "#/components/examples/Safer" }
+        "400": { $ref: "#/components/responses/Problem" }
+
+  /me/safer-gambling/break:
+    post:
+      operationId: takeBreak
+      summary: A break of 24 hours, 7 or 30 days, from now; it can't be shortened (player)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [length]
+              properties: { length: { type: string, enum: [24h, 7d, 30d] } }
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Safer" }
+              examples:
+                safer: { $ref: "#/components/examples/Safer" }
+        "400": { $ref: "#/components/responses/Problem" }
+
+  /me/safer-gambling/self-exclusion:
+    post:
+      operationId: selfExclude
+      summary: Self-exclusion for 6 months or more; it can be made longer, never shorter (player)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [months]
+              properties: { months: { type: integer, minimum: 6, maximum: 120 } }
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Safer" }
+              examples:
+                safer: { $ref: "#/components/examples/Safer" }
+        "400": { $ref: "#/components/responses/Problem" }
+
+  /me/session-summary:
+    get:
+      operationId: getSessionSummary
+      summary: "For the reality check: when this sign-in began and the net result of play since (player)"
+      responses:
+        "200":
+          description: Summary
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionSummary" }
+              examples:
+                summary: { value: { signedInAt: "2026-10-17T16:40:00Z", netMillimes: -15000 } }
+
+  /me/sessions:
+    get:
+      operationId: getMySessions
+      summary: This device and the recent sign-ins and sign-outs, IPs masked (player)
+      responses:
+        "200":
+          description: Sessions
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MySessions" }
+              examples:
+                sessions:
+                  value:
+                    thisDevice: { kind: desktop, label: Windows · Chrome, ip: "41.226.•••.77", since: "2026-10-17T17:55:00Z" }
+                    recent:
+                      - { at: "2026-10-17T17:55:00Z", ref: SI-50211, result: signedIn, ip: "41.226.•••.77", device: { kind: desktop, label: Windows · Chrome } }
+                      - { at: "2026-10-17T17:52:00Z", ref: "", result: signedOutElsewhere, ip: "102.157.•••.9", device: { kind: phone, label: iPhone · Safari } }
+                      - { at: "2026-10-17T17:40:00Z", ref: SI-50198, result: refused, ip: "41.226.•••.77", device: null }
+
+  /me/notifications:
+    get:
+      operationId: getNotifications
+      summary: The player's notifications, newest first, and their channel choices (player)
+      parameters:
+        - { name: cursor, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200 } }
+      responses:
+        "200":
+          description: Notifications
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Notifications" }
+              examples:
+                notifications:
+                  value:
+                    items:
+                      - { id: "31", topic: security, template: verification_rejected, data: { reason: "The address isn't readable" }, createdAt: "2026-10-17T18:20:00Z", read: false }
+                    preferences:
+                      security: { sms: true, email: true, push: true }
+                      cashback: { sms: true, email: false, push: true }
+                      money: { sms: true, email: true, push: true }
+                      bets: { sms: false, email: false, push: true }
+                      live: { sms: false, email: false, push: true }
+                      offers: { sms: false, email: false, push: false }
+        "400": { $ref: "#/components/responses/Problem" }
+
+  /me/notification-preferences:
+    put:
+      operationId: setNotificationPreferences
+      summary: Turn channels on or off per topic; security always goes by SMS (player)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PreferencesPatch" }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PreferencesSaved" }
+              examples:
+                saved:
+                  value:
+                    preferences:
+                      security: { sms: true, email: true, push: true }
+                      cashback: { sms: true, email: false, push: true }
+                      money: { sms: true, email: true, push: true }
+                      bets: { sms: true, email: false, push: true }
+                      live: { sms: false, email: false, push: true }
+                      offers: { sms: false, email: false, push: false }
+        "400": { $ref: "#/components/responses/Problem" }
+
+  /me/favourites:
+    get:
+      operationId: getFavourites
+      summary: The games the player starred, newest first (player)
+      responses:
+        "200":
+          description: Slugs
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Favourites" }
+              examples:
+                starred: { value: { slugs: [bulldog-bonanza, crash-kennel] } }
+
+  /me/favourites/{slug}:
+    put:
+      operationId: addFavourite
+      summary: Star a game; twice changes nothing (player)
+      parameters:
+        - { name: slug, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9]+(-[a-z0-9]+)*$" } }
+      responses:
+        "204": { description: Starred }
+        "400": { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: removeFavourite
+      summary: Unstar a game; twice changes nothing (player)
+      parameters:
+        - { name: slug, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9]+(-[a-z0-9]+)*$" } }
+      responses:
+        "204": { description: Unstarred }
+        "400": { $ref: "#/components/responses/Problem" }
+
+  # ---- Casino (M10) ----
+  /games:
+    get:
+      operationId: listGames
+      summary: >-
+        The lobby: enabled games in catalog order, filtered by kind, category, provider (the game's studio), title search
+        and featured; nextCursor, when present, gives the next page (anyone)
+      parameters:
+        - { name: kind, in: query, schema: { $ref: "#/components/schemas/GameKind" } }
+        - { name: category, in: query, schema: { type: string }, description: "Live tables: roulette, blackjack, baccarat, gameShows, poker" }
+        - { name: provider, in: query, schema: { type: string } }
+        - { name: q, in: query, schema: { type: string, maxLength: 100 }, description: Part of the title, any case }
+        - { name: featured, in: query, schema: { type: boolean } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 100 } }
+        - { name: cursor, in: query, schema: { type: string }, description: nextCursor of the previous page }
+      responses:
+        "200":
+          description: A page of games
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GameList" }
+              examples:
+                lobby:
+                  value:
+                    items:
+                      - { slug: bulldog-bonanza, title: Bulldog Bonanza, provider: "[Provider]", kind: slots, badge: hot, featured: true, rtpBP: 9600 }
+                      - { slug: red-cap-riches, title: Red Cap Riches, provider: "[Provider]", kind: slots, badge: new, featured: false, rtpBP: 9600 }
+                      - { slug: crash-kennel, title: Crash Kennel, provider: "[Provider]", kind: crash, badge: hot, featured: false, rtpBP: 9600 }
+                      - { slug: mega-bone, title: Mega Bone, provider: "[Provider]", kind: jackpot, badge: jackpot, featured: true, rtpBP: 9600 }
+                      - { slug: european-roulette, title: European Roulette, provider: "[Provider]", kind: table, category: roulette, featured: false, rtpBP: 9600 }
+                      - { slug: rocket-pup, title: Rocket Pup, provider: "[Provider]", kind: crash, badge: new, featured: false, rtpBP: 9600 }
+                      - { slug: red-vault, title: Red Vault, provider: "[Provider]", kind: jackpot, badge: jackpot, featured: false, rtpBP: 9600 }
+                      - { slug: red-roulette-live, title: Red Roulette Live, provider: "[Provider]", kind: live, category: roulette, featured: false, rtpBP: 9730, minMillimes: 500, maxMillimes: 2000000 }
+                      - { slug: blackjack-vip, title: Blackjack VIP, provider: "[Provider]", kind: live, category: blackjack, featured: false, rtpBP: 9730, minMillimes: 50000, maxMillimes: 10000000 }
+                      - { slug: speed-baccarat, title: Speed Baccarat, provider: "[Provider]", kind: live, category: baccarat, featured: false, rtpBP: 9730, minMillimes: 2000, maxMillimes: 3000000 }
+                      - { slug: wheel-of-bones, title: Wheel of Bones, provider: "[Provider]", kind: live, category: gameShows, featured: false, rtpBP: 9730, minMillimes: 500, maxMillimes: 500000 }
+        "400": { $ref: "#/components/responses/Problem" }
+
+  /games/top:
+    get:
+      operationId: listTopGames
+      summary: >-
+        The lobby's most-played row: up to 10 enabled games other than live tables, by settled real-money rounds of the
+        last 30 days, each with its rounds and its biggest single win; empty until anything is played (anyone)
+      responses:
+        "200":
+          description: The most-played games
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      allOf:
+                        - { $ref: "#/components/schemas/Game" }
+                        - type: object
+                          required: [rounds, biggestWinMillimes]
+                          properties:
+                            rounds: { type: integer }
+                            biggestWinMillimes: { $ref: "#/components/schemas/Millimes" }
+              examples:
+                played: { value: { items: [{ slug: bulldog-bonanza, title: Bulldog Bonanza, provider: "[Provider]", kind: slots, badge: hot, featured: true, rtpBP: 9600, rounds: 1284, biggestWinMillimes: 412500 }, { slug: crash-kennel, title: Crash Kennel, provider: "[Provider]", kind: crash, featured: false, rtpBP: 9600, rounds: 940, biggestWinMillimes: 158000 }, { slug: mega-bone, title: Mega Bone, provider: "[Provider]", kind: jackpot, badge: jackpot, featured: false, rtpBP: 9400, rounds: 512, biggestWinMillimes: 980000 }] } }
+  /games/{slug}:
+    get:
+      operationId: getGame
+      summary: One enabled game, for its game page; an unknown or disabled game is 404 (anyone)
+      parameters:
+        - { name: slug, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The game
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Game" }
+              examples:
+                game: { value: { slug: bulldog-bonanza, title: Bulldog Bonanza, provider: "[Provider]", kind: slots, badge: hot, featured: true, rtpBP: 9600 } }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /games/{slug}/launch:
+    post:
+      operationId: launchGame
+      summary: >-
+        Opens the game at the aggregator and returns the URL its iframe loads (player). Both modes make a single-use
+        launch token. Demo plays on the player's play money (100 TND per Tunis day, demoBalanceMillimes), which moves no
+        real money, so a break, self-exclusion or loss limit doesn't stop it. Real money needs safer gambling to let the
+        player play (403 ON_BREAK, SELF_EXCLUDED; 409 LIMIT_REACHED once today's loss is past a lowered loss limit; 409
+        MONTHLY_MAX_REACHED, details.until, once this Tunis month's winnings reach 100,000 TND); the
+        aggregator has 5 s, else 503 PROVIDER_UNAVAILABLE. No money moves, so no Idempotency-Key
+      parameters:
+        - { name: slug, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mode, language]
+              properties:
+                mode: { type: string, enum: [real, demo] }
+                language: { type: string, enum: [en, fr, ar] }
+      responses:
+        "200":
+          description: The game's URL
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url]
+                properties:
+                  url: { type: string }
+                  demoBalanceMillimes: { $ref: "#/components/schemas/Millimes" } # demo only: today's play money, above 100 TND after wins
+              examples:
+                opened: { value: { url: "/api/dev/games/fake-bulldog-bonanza?lang=en&mode=real&return=%2Fgames%2Fbulldog-bonanza&token=[token]", demoBalanceMillimes: 100000 } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /me/demo-balance:
+    get:
+      operationId: getDemoBalance
+      summary: >-
+        The player's play money for demo games today: 100 TND each Tunis day, moved only by demo rounds (player)
+      responses:
+        "200":
+          description: Today's play money
+          content:
+            application/json:
+              schema: { type: object, required: [balanceMillimes], properties: { balanceMillimes: { $ref: "#/components/schemas/Millimes" } } }
+              examples:
+                balance: { value: { balanceMillimes: 100000 } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+
+  /casino/jackpot:
+    get:
+      operationId: getJackpotPool
+      summary: >-
+        The weekly jackpot a real-money casino stake can win now: each tier's unwon amounts in weeks that have started,
+        the running one and any left over, grown with their share of the stakes; and the running week's latest win per
+        tier, the winner named "First L." (anyone). Reused for up to 10 seconds
+      responses:
+        "200":
+          description: The jackpot
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [minorMillimes, majorMillimes, wins]
+                properties:
+                  minorMillimes: { $ref: "#/components/schemas/Millimes" }
+                  majorMillimes: { $ref: "#/components/schemas/Millimes" }
+                  wins:
+                    type: array
+                    items:
+                      type: object
+                      required: [tier, name, wonAt, paidMillimes]
+                      properties:
+                        tier: { type: string, enum: [minor, major] }
+                        name: { type: string, description: The winner's first name and last initial, "Amira B." }
+                        wonAt: { type: string, format: date-time }
+                        paidMillimes: { $ref: "#/components/schemas/Millimes" }
+              examples:
+                running: { value: { minorMillimes: 2512500, majorMillimes: 0, wins: [{ tier: major, name: Amira B., wonAt: "2026-12-02T20:41:00Z", paidMillimes: 7537500 }] } }
+
+  /me/game-rounds:
+    get:
+      operationId: listGameRounds
+      summary: >-
+        The player's casino rounds between two Tunis days (both included; today when absent), newest first, with totals
+        for the kinds asked and the count per kind over the whole period (player)
+      parameters:
+        - { name: type, in: query, schema: { type: array, items: { $ref: "#/components/schemas/GameKind" } }, style: form, explode: true, description: Repeatable; every kind when absent }
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: cursor, in: query, schema: { type: string }, description: nextCursor of the previous page }
+      responses:
+        "200":
+          description: The rounds
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GameRounds" }
+              examples:
+                today:
+                  value:
+                    items:
+                      - { round: r-90412, game: Crash Kennel, slug: crash-kennel, kind: crash, at: "2026-10-17T18:40:00Z", stakeMillimes: 5000, winMillimes: 9250, unpaidMillimes: 0, status: settled, cashedOutAt: "1.85", crashedAt: "2.40" }
+                      - { round: r-90388, game: Bulldog Bonanza, slug: bulldog-bonanza, kind: slots, at: "2026-10-17T18:31:00Z", stakeMillimes: 2000, winMillimes: 0, unpaidMillimes: 0, status: settled }
+                      - { round: r-90311, game: Blackjack VIP, slug: blackjack-vip, kind: live, at: "2026-10-17T17:55:00Z", stakeMillimes: 50000, winMillimes: 100000, unpaidMillimes: 0, status: settled }
+                      - { round: r-90205, game: Mega Bone, slug: mega-bone, kind: jackpot, at: "2026-10-17T17:20:00Z", stakeMillimes: 1000, winMillimes: 0, unpaidMillimes: 0, status: cancelled }
+                    totals: { stakeMillimes: 58000, winMillimes: 109250, rounds: 4 }
+                    counts: { crash: 1, slots: 1, live: 1, jackpot: 1 }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+
+  /sports:
+    get:
+      operationId: listSports
+      summary: Every sport with its count of live and upcoming events, and the top leagues in chip order (anyone)
+      responses:
+        "200":
+          description: The sports and the top leagues
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SportList" }
+              examples:
+                sports:
+                  value:
+                    sports: [{ key: basketball, events: 1, live: 1 }, { key: football, events: 3, live: 1 }, { key: tennis, events: 1, live: 0 }]
+                    topLeagues: [{ id: 2, sport: football, category: "", name: Champions League }, { id: 1, sport: football, category: Tunisia, name: Ligue 1 }]
+
+  /events:
+    get:
+      operationId: listEvents
+      summary: >-
+        Live and upcoming events by start time, filtered by sport, live (true: live now; false: not started),
+        competition and featured (the top leagues'), each with its main market; nextCursor, when present, gives the
+        next page (anyone)
+      parameters:
+        - { name: sport, in: query, schema: { type: string, maxLength: 40 }, description: "A sport key; every sport (the All chip) when absent" }
+        - { name: live, in: query, schema: { type: boolean } }
+        - { name: competition, in: query, schema: { type: integer, minimum: 1, maximum: 9007199254740991, x-go-type: int64 } }
+        - { name: featured, in: query, schema: { type: boolean } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { name: cursor, in: query, schema: { type: string }, description: nextCursor of the previous page }
+      responses:
+        "200":
+          description: A page of events
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventList" }
+              examples:
+                sports:
+                  value:
+                    items:
+                      - id: 1
+                        sport: football
+                        competition: { id: 1, sport: football, category: Tunisia, name: Ligue 1 }
+                        home: Espérance de Tunis
+                        away: Club Africain
+                        startTime: "2026-10-17T17:00:00Z"
+                        status: live
+                        score: { home: 1, away: 0 }
+                        openMarkets: 2
+                        main:
+                          id: 11
+                          type: 1x2
+                          specifiers: ""
+                          status: open
+                          outcomes:
+                            - { id: 101, name: "1", oddsCenti: 145, version: 1729184400000000, open: true }
+                            - { id: 102, name: X, oddsCenti: 390, version: 1729184400000000, open: true }
+                            - { id: 103, name: "2", oddsCenti: 725, version: 1729184400000000, open: true }
+                      - id: 2
+                        sport: football
+                        competition: { id: 2, sport: football, category: "", name: Champions League }
+                        home: Inter
+                        away: Barcelona
+                        startTime: "2026-10-17T19:00:00Z"
+                        status: not_started
+                        openMarkets: 1
+                        main:
+                          id: 21
+                          type: 1x2
+                          specifiers: ""
+                          status: open
+                          outcomes:
+                            - { id: 201, name: "1", oddsCenti: 270, version: 1729184400000000, open: true }
+                            - { id: 202, name: X, oddsCenti: 330, version: 1729184400000000, open: true }
+                            - { id: 203, name: "2", oddsCenti: 255, version: 1729184400000000, open: true }
+        "400": { $ref: "#/components/responses/Problem" }
+
+  /events/{id}:
+    get:
+      operationId: getEvent
+      summary: One event with every market, for its page; an unknown event is 404 (anyone)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1, maximum: 9007199254740991, x-go-type: int64 } }
+      responses:
+        "200":
+          description: The event
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventDetail" }
+              examples:
+                derby:
+                  value:
+                    id: 1
+                    sport: football
+                    competition: { id: 1, sport: football, category: Tunisia, name: Ligue 1 }
+                    home: Espérance de Tunis
+                    away: Club Africain
+                    startTime: "2026-10-17T17:00:00Z"
+                    status: live
+                    score: { home: 1, away: 0 }
+                    openMarkets: 2
+                    markets:
+                      - id: 11
+                        type: 1x2
+                        specifiers: ""
+                        status: open
+                        outcomes:
+                          - { id: 101, name: "1", oddsCenti: 145, version: 1729184400000000, open: true }
+                          - { id: 102, name: X, oddsCenti: 390, version: 1729184400000000, open: true }
+                          - { id: 103, name: "2", oddsCenti: 725, version: 1729184400000000, open: true }
+                      - id: 12
+                        type: total
+                        specifiers: "2.5"
+                        status: open
+                        outcomes:
+                          - { id: 104, name: Over 2.5, oddsCenti: 210, version: 1729184400000000, open: true }
+                          - { id: 105, name: Under 2.5, oddsCenti: 170, version: 1729184400000000, open: true }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /bets:
+    post:
+      operationId: placeBets
+      summary: >-
+        Places a slip at the prices the player saw: singles (one bet per selection, the stake each) or a multiple (one
+        pick per event). A slip with a live selection waits the in-play delay and is checked again. Refused with
+        PRICE_CHANGED (details.prices, the new prices; the same odds at a newer version are taken, higher ones only with
+        acceptHigherOdds), MARKET_SUSPENDED, LIMIT_REACHED (MAX_STAKE, MAX_PAYOUT, LOSS_LIMIT), MAX_WINNINGS (a bet could
+        return more than is left of the month's 100,000 TND maximum winnings, details.leftMillimes), MONTHLY_MAX_REACHED
+        (details.until), ON_BREAK, SELF_EXCLUDED or INSUFFICIENT_FUNDS (cash, then bonus); nothing is taken then (player;
+        Idempotency-Key)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mode, stakeMillimes, selections]
+              properties:
+                mode: { type: string, enum: [singles, multiple] }
+                stakeMillimes: { $ref: "#/components/schemas/Millimes" }
+                acceptHigherOdds: { type: boolean }
+                selections: { type: array, minItems: 1, maxItems: 20, items: { $ref: "#/components/schemas/Selection" } }
+      responses:
+        "201":
+          description: The bets placed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [bets]
+                properties:
+                  bets: { type: array, items: { $ref: "#/components/schemas/Bet" } }
+              examples:
+                multiple:
+                  value:
+                    bets:
+                      - ref: BT-40112
+                        mode: multiple
+                        status: open
+                        stakeMillimes: 10000
+                        potentialReturnMillimes: 24940
+                        placedAt: "2026-10-17T17:20:00Z"
+                        selections:
+                          - { outcomeId: 101, oddsCenti: 145, priceVersion: 1729184400000000 }
+                          - { outcomeId: 201, oddsCenti: 172, priceVersion: 1729184400000000 }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+    get:
+      operationId: listBets
+      summary: >-
+        The player's bets, newest first, 20 a page: every bet, the open ones or the settled ones (won, lost, void,
+        cashed out), each open one with its cash-out offer now (player)
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [open, settled] } }
+        - { name: cursor, in: query, schema: { type: string }, description: The previous page's nextCursor }
+      responses:
+        "200":
+          description: A page of bets
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [bets]
+                properties:
+                  bets: { type: array, items: { $ref: "#/components/schemas/MyBet" } }
+                  nextCursor: { type: string, description: Absent on the last page }
+              examples:
+                open:
+                  value:
+                    bets:
+                      - ref: BT-40112
+                        mode: multiple
+                        status: open
+                        stakeMillimes: 20000
+                        potentialReturnMillimes: 49880
+                        paidMillimes: 0
+                        unpaidMillimes: 0
+                        placedAt: "2026-10-17T16:50:00Z"
+                        cashOutMillimes: 21192
+                        selections:
+                          - outcomeId: 101
+                            oddsCenti: 145
+                            priceVersion: 1729184400000000
+                            name: Espérance de Tunis
+                            market: { id: 11, type: 1x2, specifiers: "" }
+                            event: { id: 1, sport: football, home: Espérance de Tunis, away: Club Africain, startTime: "2026-10-17T17:00:00Z", status: live, score: { home: 1, away: 0 } }
+                          - outcomeId: 201
+                            oddsCenti: 172
+                            priceVersion: 1729184400000000
+                            name: US Monastir
+                            result: won
+                            market: { id: 21, type: 1x2, specifiers: "" }
+                            event: { id: 2, sport: football, home: US Monastir, away: Stade Tunisien, startTime: "2026-10-17T15:00:00Z", status: finished, score: { home: 2, away: 0 } }
+                      - ref: BT-40098
+                        mode: single
+                        status: won
+                        stakeMillimes: 15000
+                        potentialReturnMillimes: 27750
+                        paidMillimes: 27750
+                        unpaidMillimes: 0
+                        placedAt: "2026-10-16T19:10:00Z"
+                        settledAt: "2026-10-16T21:05:00Z"
+                        selections:
+                          - outcomeId: 301
+                            oddsCenti: 185
+                            priceVersion: 1729105800000000
+                            name: Real Madrid
+                            result: won
+                            market: { id: 31, type: winner, specifiers: "" }
+                            event: { id: 3, sport: basketball, home: Real Madrid, away: Olympiacos, startTime: "2026-10-16T19:30:00Z", status: finished, score: { home: 88, away: 81 } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Problem" }
+
+  /bets/{ref}/cash-out:
+    post:
+      operationId: cashOutBet
+      summary: >-
+        Cashes an open bet out at expectedMillimes, the value the player saw (spec §5.12): paid once, debt first, then
+        cash, and the bet settles as cashed_out. A bet with a leg in play waits the in-play delay and is checked again.
+        Refused with PRICE_CHANGED (details.cashOutMillimes, the value now), MARKET_SUSPENDED (no offer now: a leg's
+        market closed or its event over), MAX_WINNINGS (more than is left of the month's maximum winnings, never cut;
+        details.leftMillimes), BET_SETTLED (no longer open) or NOT_FOUND (not the player's bet) (player; Idempotency-Key)
+      parameters:
+        - { name: ref, in: path, required: true, schema: { type: string }, description: BT- }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expectedMillimes]
+              properties:
+                expectedMillimes: { $ref: "#/components/schemas/Millimes" }
+      responses:
+        "200":
+          description: Cashed out
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ref, status, paidMillimes]
+                properties:
+                  ref: { type: string }
+                  status: { type: string, enum: [cashed_out] }
+                  paidMillimes: { $ref: "#/components/schemas/Millimes" }
+              examples:
+                cashedOut: { value: { ref: BT-40112, status: cashed_out, paidMillimes: 21192 } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+
+  /promotions:
+    get:
+      operationId: listPromotions
+      summary: >-
+        The Promotions page's enabled offers in page order (anyone; a signed-in player also sees which opt-in offers they
+        joined). key names the offer's texts and look in the frontend; kind says what the card does: welcome (chosen at
+        sign-up, granted on the first online deposit), opt_in (join it), code (typed on Deposit), info (shown only). The
+        page filters by area itself.
+      responses:
+        "200":
+          description: The offers
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [promotions]
+                properties:
+                  promotions: { type: array, items: { $ref: "#/components/schemas/Promotion" } }
+              examples:
+                promotions:
+                  value:
+                    promotions:
+                      - { id: 4, key: cashback, area: casino, kind: info, optedIn: false }
+
+  /promotions/{id}/opt-in:
+    post:
+      operationId: optInPromotion
+      summary: >-
+        Joins an enabled opt-in offer, once (joining again answers the same); refused ON_BREAK or SELF_EXCLUDED (spec
+        §5.10); NOT_FOUND for an offer that isn't an enabled opt-in. Nothing is granted while the terms are placeholders
+        (O12) (player; Idempotency-Key)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1, maximum: 9007199254740991, x-go-type: int64 } }
+      responses:
+        "200":
+          description: Joined
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Promotion" }
+              examples:
+                joined: { value: { id: 3, key: acca, area: sports, kind: opt_in, optedIn: true } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+
+  /stream:
+    get:
+      operationId: stream
+      summary: >-
+        Server-sent events for the topics asked: event:<id> (anyone), and wallet, bets and notifications, always the
+        signed-in player's own (player)
+      description: >-
+        Events: `price` { marketId, outcomeId, oddsCenti, version } and `market` { marketId, status } on an event's
+        topic; `wallet` {} on wallet (the player's balances moved, from any product: reload GET /api/wallet); `bet`
+        { ref, status } on bets (a bet placed, settled, settled again after a correction, or cashed out: reload GET
+        /api/bets); `notification` { type, … } on notifications (type jackpot: { tier, amountMillimes }, the player won
+        the weekly jackpot; the same lands in GET /api/me/notifications as template jackpot_won). Wallet and bet events are sent once their
+        change commits, from whichever instance made it; one sent while this instance's relay was reconnecting is lost,
+        so reload what the page shows when the stream reconnects. A comment line every 20 s keeps the stream open; it
+        ends after 15 minutes and the browser reconnects (retry 3 s). At most 3 streams per session.
+      parameters:
+        - { name: topics, in: query, required: true, schema: { type: string }, description: "Comma-separated, at most 50: event:12,wallet,bets" }
+      responses:
+        "200":
+          description: The stream
+          content:
+            text/event-stream:
+              schema: { type: string }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+
+components:
+  schemas:
+    Problem:
+      type: object
+      description: Every error body. `code` is stable and machine-readable; `message` is for logs, not for display.
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        details: {}
+    Millimes:
+      type: integer
+      # Bounded to JavaScript's safe integers (not format: int64, which the frontend generator turns into BigInt);
+      # still int64 in Go.
+      minimum: -9007199254740991
+      maximum: 9007199254740991
+      x-go-type: int64
+      description: Amount in millimes (1 TND = 1000 millimes)
+    Role:
+      type: string
+      enum: [owner, super_admin, admin, player]
+    Session:
+      type: object
+      required: [accountId, role, name, parentName]
+      properties:
+        accountId: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        name:
+          type: string
+          description: '"SA-01 · Tunis North", "0142 · Ariana Soghra", or the player''s full name'
+        parentName:
+          type: [string, "null"]
+          description: The account directly above this one; null for the owner
+    DeviceKind:
+      type: string
+      enum: [phone, desktop]
+    ActiveDevice:
+      type: object
+      required: [kind, label, ip, place, since]
+      properties:
+        kind: { $ref: "#/components/schemas/DeviceKind" }
+        label: { type: string }
+        ip: { type: string, description: Masked IP }
+        place: { type: [string, "null"] }
+        since: { type: string, format: date-time }
+    RefusedDevice:
+      type: object
+      required: [kind, label, ip, refusedAt]
+      properties:
+        kind: { $ref: "#/components/schemas/DeviceKind" }
+        label: { type: string }
+        ip: { type: string, description: Masked IP }
+        refusedAt: { type: string, format: date-time }
+    DeviceConflict:
+      type: object
+      description: "`details` of a 409 DEVICE_IN_USE: the account is live on another device, so this sign-in was refused"
+      required: [activeDevice, thisDevice]
+      properties:
+        activeDevice: { $ref: "#/components/schemas/ActiveDevice" }
+        thisDevice: { $ref: "#/components/schemas/RefusedDevice" }
+        takeoverChallengeId:
+          type: string
+          description: Present when the owner's rule is "sign the first device out"; confirm with the SMS code
+    LoginRequest:
+      type: object
+      required: [mobile, password, remember]
+      properties:
+        mobile: { type: string, description: 8 digits, with or without +216 }
+        password: { type: string }
+        remember: { type: boolean }
+        turnstileToken: { type: string }
+    AuditPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        nextCursor: { type: [string, "null"] }
+        items:
+          type: array
+          items:
+            type: object
+            required: [at, action, actorId, actorName, targetId, targetName, ip, before, after]
+            properties:
+              at: { type: string, format: date-time }
+              action: { type: string, description: "settings.update, password.reset, …" }
+              actorId: { type: [string, "null"], description: Public ID; null for the system }
+              actorName: { type: [string, "null"] }
+              targetId: { type: [string, "null"] }
+              targetName: { type: [string, "null"] }
+              ip: { type: [string, "null"] }
+              before: { description: The changed values before (secrets removed) }
+              after: { description: The changed values after (secrets removed) }
+    NewPassword:
+      type: object
+      required: [newPassword]
+      properties:
+        newPassword: { type: string, minLength: 8 }
+    StaffPasswordReset:
+      type: object
+      properties:
+        generate: { type: boolean, description: "Make a readable password (Bulldog-7392-Kef) instead of newPassword" }
+        newPassword: { type: string, minLength: 8 }
+        mustChange: { type: boolean, description: The user chooses their own at the next sign-in }
+        sendSms: { type: boolean, description: Text the new password to the account's mobile }
+    StaffPasswordResetDone:
+      type: object
+      required: [reference]
+      properties:
+        reference: { type: string, description: "PW- reference" }
+        password: { type: string }
+    PasswordResetQueue:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [reference, createdAt, accountId, name]
+            properties:
+              reference: { type: string }
+              createdAt: { type: string, format: date-time }
+              accountId: { type: string }
+              name: { type: string }
+    TotpCode:
+      type: object
+      required: [code]
+      properties:
+        code: { type: string, description: The 6 digits the authenticator app shows }
+    TotpEnrollment:
+      type: object
+      required: [secret, otpauthUri]
+      properties:
+        secret: { type: string, description: Base32, for typing into the app }
+        otpauthUri: { type: string, description: "otpauth://totp/… for a QR code" }
+    DeviceTakeoverRequest:
+      type: object
+      required: [challengeId, code, remember]
+      properties:
+        challengeId: { type: string, description: "`takeoverChallengeId` from the 409 DEVICE_IN_USE" }
+        code: { type: string, description: The 6-digit SMS code }
+        remember: { type: boolean }
+    PasswordResetRequest:
+      type: object
+      required: [mobile]
+      properties:
+        mobile: { type: string }
+        turnstileToken: { type: string }
+    PasswordResetAccepted:
+      type: object
+      required: [reference, createdAt, maskedMobile]
+      properties:
+        reference: { type: string, description: "PW- reference" }
+        createdAt: { type: string, format: date-time }
+        maskedMobile: { type: string }
+
+    # ---- Office (M5) ----
+    AccountStatusValue:
+      type: string
+      enum: [active, paused, closed]
+    Party:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string }
+        name: { type: string }
+    ReserveAdded:
+      type: object
+      required: [ref, reserveMillimes]
+      properties:
+        ref: { type: string }
+        reserveMillimes: { $ref: "#/components/schemas/Millimes" }
+    Moved:
+      type: object
+      description: A money route's answer — the reference and the actor's own balance after it
+      required: [ref, balanceMillimes]
+      properties:
+        ref: { type: string }
+        balanceMillimes: { $ref: "#/components/schemas/Millimes" }
+    FundsAsked:
+      type: object
+      required: [ref, amountMillimes]
+      properties:
+        ref: { type: string }
+        amountMillimes: { $ref: "#/components/schemas/Millimes" }
+    RequestDeclined:
+      type: object
+      required: [ref, status]
+      properties:
+        ref: { type: string }
+        status: { type: string, enum: [declined] }
+    SendContext:
+      type: object
+      required: [balanceMillimes, recipients, requests]
+      properties:
+        balanceMillimes: { $ref: "#/components/schemas/Millimes" }
+        recipients:
+          type: array
+          items:
+            type: object
+            required: [id, name, status, balanceMillimes]
+            properties:
+              id: { type: string }
+              name: { type: string }
+              status: { $ref: "#/components/schemas/AccountStatusValue" }
+              balanceMillimes: { $ref: "#/components/schemas/Millimes" }
+        requests:
+          type: array
+          items:
+            type: object
+            required: [ref, fromId, fromName, amountMillimes, note, createdAt]
+            properties:
+              ref: { type: string }
+              fromId: { type: string }
+              fromName: { type: string }
+              amountMillimes: { $ref: "#/components/schemas/Millimes" }
+              note: { type: string }
+              createdAt: { type: string, format: date-time }
+    AccountCreated:
+      type: object
+      required: [id, balanceMillimes]
+      properties:
+        id: { type: string, description: The new account's public ID }
+        ref: { type: string, description: The opening funds' TX- or the first top-up's TP-, when there was one }
+        balanceMillimes: { $ref: "#/components/schemas/Millimes" }
+    NetworkNode:
+      type: object
+      required: [id, name, status, balanceMillimes, players]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        status: { $ref: "#/components/schemas/AccountStatusValue" }
+        balanceMillimes: { $ref: "#/components/schemas/Millimes" }
+        players: { type: integer }
+        admins:
+          type: array
+          items: { $ref: "#/components/schemas/NetworkNode" }
+    Network:
+      type: object
+      required: [superAdmins]
+      properties:
+        superAdmins:
+          type: array
+          items: { $ref: "#/components/schemas/NetworkNode" }
+    Account:
+      type: object
+      required: [id, name, role, status, createdAt, reportsTo]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        status: { $ref: "#/components/schemas/AccountStatusValue" }
+        createdAt: { type: string, format: date-time }
+        reportsTo:
+          type: object
+          required: [id, name, role]
+          properties:
+            id: { type: string }
+            name: { type: string }
+            role: { $ref: "#/components/schemas/Role" }
+        lastSignInAt: { type: string, format: date-time }
+        device:
+          type: object
+          required: [label, ip]
+          properties:
+            label: { type: string }
+            ip: { type: string, description: Masked IP }
+        wallets:
+          type: array
+          items:
+            type: object
+            required: [kind, balanceMillimes]
+            properties:
+              kind: { type: string }
+              balanceMillimes: { $ref: "#/components/schemas/Millimes" }
+    AccountPage:
+      type: object
+      required: [accounts]
+      properties:
+        accounts:
+          type: array
+          items: { $ref: "#/components/schemas/Account" }
+        nextCursor: { type: string }
+    AccountRef:
+      type: object
+      required: [id]
+      properties:
+        id: { type: string }
+    AccountStatus:
+      type: object
+      required: [id, status]
+      properties:
+        id: { type: string }
+        status: { $ref: "#/components/schemas/AccountStatusValue" }
+    LedgerRow:
+      type: object
+      required: [at, type, kind, ref]
+      properties:
+        at: { type: string, format: date-time }
+        type: { type: string, enum: [TX, TP, DP, WD, CC, CB, RQ, PW, SI] }
+        kind: { type: string, description: "Ledger kind (transfer, take_back, reserve_addition, top_up, …) or funds_request, password_reset, sign_in" }
+        ref: { type: string }
+        by: { $ref: "#/components/schemas/Party" }
+        from: { $ref: "#/components/schemas/Party" }
+        to: { $ref: "#/components/schemas/Party" }
+        amountMillimes: { $ref: "#/components/schemas/Millimes" }
+        note: { type: string }
+        status: { type: string, description: "RQ open/filled/declined; PW request status; SI result" }
+    LedgerPage:
+      type: object
+      required: [rows]
+      properties:
+        rows:
+          type: array
+          items: { $ref: "#/components/schemas/LedgerRow" }
+        nextCursor: { type: string }
+    Promotion:
+      type: object
+      required: [id, key, area, kind, optedIn]
+      properties:
+        id: { type: integer, minimum: 1, maximum: 9007199254740991, x-go-type: int64 }
+        key: { type: string }
+        area: { type: string, enum: [sports, casino, live] }
+        kind: { type: string, enum: [welcome, opt_in, code, info] }
+        optedIn: { type: boolean }
+    Settings:
+      type: object
+      description: The owner's settings (spec §5.16). null is a value not decided yet (a [PLACEHOLDER]).
+      required: [signIn, counters, cashback, betting, sms, passwordReset, rtp, promos]
+      properties:
+        signIn:
+          type: object
+          required: [oneDevice, oneIp, secondDevice]
+          properties:
+            oneDevice: { type: boolean }
+            oneIp: { type: boolean }
+            secondDevice: { type: string, enum: [refuse, kick] }
+        counters:
+          type: object
+          required: [dailyCashOutLimitMillimes, codeValidHours]
+          properties:
+            dailyCashOutLimitMillimes: { type: [integer, "null"] }
+            codeValidHours: { type: [integer, "null"], minimum: 1, maximum: 72 }
+        cashback:
+          type: object
+          required: [rateBP, payoutAt, products]
+          properties:
+            rateBP: { type: [integer, "null"], minimum: 0, maximum: 10000 }
+            payoutAt: { type: [string, "null"], description: "HH:MM in Tunis" }
+            products: { type: [array, "null"], items: { type: string, enum: [sports, casino, liveCasino] } }
+        betting:
+          type: object
+          required: [maxStakeMillimes, maxPayoutMillimes, liveDelaySeconds, cashOutMarginBP]
+          properties:
+            maxStakeMillimes: { type: [integer, "null"] }
+            maxPayoutMillimes: { type: [integer, "null"] }
+            liveDelaySeconds: { type: [integer, "null"] }
+            cashOutMarginBP: { type: [integer, "null"] }
+        sms:
+          type: object
+          required: [perMobilePerDay, perIpPerDay]
+          properties:
+            perMobilePerDay: { type: [integer, "null"] }
+            perIpPerDay: { type: [integer, "null"] }
+        passwordReset:
+          type: object
+          required: [mode]
+          properties:
+            mode: { type: [string, "null"], enum: [auto, queue, null] }
+        rtp: { $ref: "#/components/schemas/Rtp", description: "Ignored by PUT /office/settings (kept as saved): PUT /office/rtp sets it" }
+        promos:
+          type: object
+          required: [terms]
+          properties:
+            terms:
+              type: [object, "null"]
+              description: "Bonus terms by promotion key (O12); an offer with none grants nothing"
+              additionalProperties:
+                type: object
+                required: [matchBP, maxMillimes, minDepositMillimes, wageringX]
+                properties:
+                  matchBP: { type: integer, minimum: 1, description: "bonus = deposit × matchBP ÷ 10000" }
+                  maxMillimes: { $ref: "#/components/schemas/Millimes" }
+                  minDepositMillimes: { $ref: "#/components/schemas/Millimes" }
+                  wageringX: { type: integer, minimum: 0, maximum: 100, description: "stakes needed = bonus × wageringX" }
+    SettingsBody:
+      type: object
+      required: [settings, placeholders]
+      properties:
+        settings: { $ref: "#/components/schemas/Settings" }
+        placeholders: { type: array, items: { type: string }, description: "section.field still waiting for a decision" }
+    Rtp:
+      type: object
+      required: [floorBP, ceilingBP]
+      properties:
+        floorBP: { type: [integer, "null"] }
+        ceilingBP: { type: [integer, "null"] }
+        targetBP: { type: integer }
+        cooldownMinutes: { type: integer }
+        overrides: { type: object, additionalProperties: { type: integer }, description: Game slug → its chosen certified variant, in basis points }
+        playerMinBP: { type: integer, description: "The per-player report's flags (set by PUT /office/rtp/player-flags; the main save keeps them)" }
+        playerMaxBP: { type: integer }
+        twoStep: { type: boolean, description: "2-step approval: while on, a PUT needs totpCode (turning it off too); left out, a PUT keeps it; absent = off" }
+        totpCode: { type: string, pattern: "^[0-9]{6}$", writeOnly: true, description: "PUT only, never saved: the owner's authenticator code, needed while twoStep is on" }
+        games:
+          type: array
+          items: { $ref: "#/components/schemas/RtpGame" }
+          description: In answers only (a PUT carrying it is refused); every enabled game with its certified variants
+        history:
+          type: array
+          items: { $ref: "#/components/schemas/RtpSave" }
+          description: In answers only (a PUT carrying it is refused); the section's latest 50 saves, newest first
+    RtpSave:
+      type: object
+      required: [version, at, after]
+      properties:
+        version: { type: integer, description: The settings version this save made }
+        at: { type: string, format: date-time }
+        before: { $ref: "#/components/schemas/RtpValues", description: "The values before; the section's first save has the defaults (null guardrails) or none" }
+        after: { $ref: "#/components/schemas/RtpValues" }
+    RtpValues:
+      type: object
+      properties:
+        floorBP: { type: [integer, "null"] }
+        ceilingBP: { type: [integer, "null"] }
+        targetBP: { type: integer }
+        cooldownMinutes: { type: integer }
+        overrides: { type: object, additionalProperties: { type: integer } }
+        playerMinBP: { type: integer }
+        playerMaxBP: { type: integer }
+        twoStep: { type: boolean }
+    PasswordChanged:
+      type: object
+      required: [changed]
+      properties:
+        changed: { type: boolean }
+    # ---- Reports (M5) ----
+    Totals:
+      type: object
+      required: [topUpsMillimes, depositsMillimes, withdrawalsMillimes, cashOutsMillimes, stakesMillimes, winsMillimes, ggrMillimes, cashbackMillimes, playersActive]
+      properties:
+        topUpsMillimes: { $ref: "#/components/schemas/Millimes" }
+        depositsMillimes: { $ref: "#/components/schemas/Millimes" }
+        withdrawalsMillimes: { $ref: "#/components/schemas/Millimes" }
+        cashOutsMillimes: { $ref: "#/components/schemas/Millimes" }
+        stakesMillimes: { $ref: "#/components/schemas/Millimes" }
+        winsMillimes: { $ref: "#/components/schemas/Millimes" }
+        ggrMillimes: { $ref: "#/components/schemas/Millimes" }
+        cashbackMillimes: { $ref: "#/components/schemas/Millimes" }
+        playersActive: { type: integer }
+    Overview:
+      type: object
+      required: [balanceMillimes, superAdmins, admins, players, openRequests, today, holdings]
+      properties:
+        holdings:
+          type: object
+          description: What the accounts below hold now (players — cash, bonus and hold)
+          required: [superAdminsMillimes, adminsMillimes, playersMillimes]
+          properties:
+            superAdminsMillimes: { $ref: "#/components/schemas/Millimes" }
+            adminsMillimes: { $ref: "#/components/schemas/Millimes" }
+            playersMillimes: { $ref: "#/components/schemas/Millimes" }
+        balanceMillimes: { $ref: "#/components/schemas/Millimes" }
+        superAdmins: { type: integer }
+        admins: { type: integer }
+        players: { type: integer }
+        openRequests: { type: integer }
+        today: { $ref: "#/components/schemas/Totals" }
+    GamingReport:
+      type: object
+      required: [from, to, rows, totals, products, games, series]
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        rows:
+          type: array
+          items:
+            allOf:
+              - { $ref: "#/components/schemas/Totals" }
+              - { type: object, required: [id, name], properties: { id: { type: string }, name: { type: string } } }
+        totals: { $ref: "#/components/schemas/Totals" }
+        products:
+          type: array
+          description: Every product, in this order (sports, casino, liveCasino, jackpot); jackpot is the weekly jackpot's prizes
+          items:
+            allOf:
+              - { $ref: "#/components/schemas/Play" }
+              - { type: object, required: [product], properties: { product: { type: string, enum: [sports, casino, liveCasino, jackpot] } } }
+        games:
+          type: array
+          description: Per product and game (games only), most staked first
+          items:
+            allOf:
+              - { $ref: "#/components/schemas/Play" }
+              - type: object
+                required: [product, game, title]
+                properties:
+                  product: { type: string, enum: [casino, liveCasino] }
+                  game: { type: string, description: The game's slug }
+                  title: { type: string }
+        series:
+          type: object
+          required: [unit, points]
+          properties:
+            unit: { type: string, enum: [day, month] }
+            points:
+              type: array
+              items:
+                type: object
+                required: [date, stakesMillimes, winsMillimes, ggrMillimes]
+                properties:
+                  date: { type: string, description: "2026-11-29, or 2026-11 per month" }
+                  stakesMillimes: { $ref: "#/components/schemas/Millimes" }
+                  winsMillimes: { $ref: "#/components/schemas/Millimes" }
+                  ggrMillimes: { $ref: "#/components/schemas/Millimes" }
+    Play:
+      type: object
+      required: [stakesMillimes, winsMillimes, ggrMillimes, rounds]
+      properties:
+        stakesMillimes: { $ref: "#/components/schemas/Millimes" }
+        winsMillimes: { $ref: "#/components/schemas/Millimes" }
+        ggrMillimes: { $ref: "#/components/schemas/Millimes" }
+        rounds: { type: integer, description: Casino rounds or sports bets staked }
+    TransfersReport:
+      type: object
+      required: [from, to, rows]
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        rows:
+          type: array
+          items:
+            type: object
+            required: [id, name, balanceMillimes, sentMillimes, takenBackMillimes, sentDownMillimes]
+            properties:
+              id: { type: string }
+              name: { type: string }
+              balanceMillimes: { $ref: "#/components/schemas/Millimes" }
+              sentMillimes: { $ref: "#/components/schemas/Millimes" }
+              takenBackMillimes: { $ref: "#/components/schemas/Millimes" }
+              sentDownMillimes: { $ref: "#/components/schemas/Millimes" }
+        counter:
+          type: object
+          description: "For a counter (its rows are empty: players hold no float): its float's totals"
+          required: [receivedMillimes, takenBackMillimes, topUpsMillimes, cashOutsMillimes]
+          properties:
+            receivedMillimes: { $ref: "#/components/schemas/Millimes" }
+            takenBackMillimes: { $ref: "#/components/schemas/Millimes" }
+            topUpsMillimes: { $ref: "#/components/schemas/Millimes" }
+            cashOutsMillimes: { $ref: "#/components/schemas/Millimes" }
+    CounterGamesReport:
+      type: object
+      required: [from, to, days]
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        days:
+          type: array
+          items:
+            type: object
+            required: [date, stakesMillimes, winsMillimes, ggrMillimes, topUpsMillimes, cashOutsMillimes, playersActive]
+            properties:
+              date: { type: string, format: date }
+              stakesMillimes: { $ref: "#/components/schemas/Millimes" }
+              winsMillimes: { $ref: "#/components/schemas/Millimes" }
+              ggrMillimes: { $ref: "#/components/schemas/Millimes" }
+              topUpsMillimes: { $ref: "#/components/schemas/Millimes" }
+              cashOutsMillimes: { $ref: "#/components/schemas/Millimes" }
+              playersActive: { type: integer }
+    Drawer:
+      type: object
+      description: A counter's cash for the Tunis day; in drawer = taken − paid
+      required: [takenMillimes, paidMillimes, inDrawerMillimes]
+      properties:
+        takenMillimes: { $ref: "#/components/schemas/Millimes" }
+        paidMillimes: { $ref: "#/components/schemas/Millimes" }
+        inDrawerMillimes: { $ref: "#/components/schemas/Millimes" }
+    CounterDashboard:
+      type: object
+      required: [floatMillimes, drawer, latest, waitingCodes]
+      properties:
+        floatMillimes: { $ref: "#/components/schemas/Millimes" }
+        drawer: { $ref: "#/components/schemas/Drawer" }
+        latest:
+          type: array
+          items:
+            type: object
+            required: [kind, ref, at, playerId, playerName, amountMillimes]
+            properties:
+              kind: { type: string, enum: [topUp, cashOut, code] }
+              ref: { type: string }
+              at: { type: string, format: date-time }
+              playerId: { type: string }
+              playerName: { type: string }
+              amountMillimes: { $ref: "#/components/schemas/Millimes", description: "Through the drawer: + cash in, − cash out" }
+        waitingCodes:
+          type: array
+          items:
+            type: object
+            required: [ref, playerId, playerName, amountMillimes, createdAt, expiresAt]
+            properties:
+              ref: { type: string }
+              playerId: { type: string }
+              playerName: { type: string }
+              amountMillimes: { $ref: "#/components/schemas/Millimes" }
+              createdAt: { type: string, format: date-time }
+              expiresAt: { type: string, format: date-time }
+    CounterPlayer:
+      type: object
+      required: [id, name, status, maskedMobile, cashMillimes, holdMillimes, debtMillimes]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        status: { type: string }
+        maskedMobile: { type: string }
+        cashMillimes: { $ref: "#/components/schemas/Millimes" }
+        holdMillimes: { $ref: "#/components/schemas/Millimes" }
+        debtMillimes: { $ref: "#/components/schemas/Millimes" }
+        cashback: { $ref: "#/components/schemas/CashbackStatus" }  # one player's page only, for the cash-out warning
+    CashbackStatus:
+      type: object
+      required: [pendingEstimateMillimes, payoutAt, withdrawalCancels]
+      properties:
+        pendingEstimateMillimes: { $ref: "#/components/schemas/Millimes" }
+        payoutAt: { type: [string, "null"], format: date-time }
+        withdrawalCancels: { type: boolean }
+    CounterPlayers:
+      type: object
+      required: [players]
+      properties:
+        players: { type: array, items: { $ref: "#/components/schemas/CounterPlayer" } }
+    TopUpDone:
+      type: object
+      required: [ref, playerCashMillimes, floatMillimes]
+      properties:
+        ref: { type: string }
+        playerCashMillimes: { $ref: "#/components/schemas/Millimes" }
+        floatMillimes: { $ref: "#/components/schemas/Millimes" }
+    PaidOut:
+      type: object
+      required: [ref, amountMillimes, playerCashMillimes, floatMillimes, drawer]
+      properties:
+        ref: { type: string }
+        codeRef: { type: string, description: "The paid code's reference (code payouts)" }
+        amountMillimes: { $ref: "#/components/schemas/Millimes" }
+        playerCashMillimes: { $ref: "#/components/schemas/Millimes" }
+        floatMillimes: { $ref: "#/components/schemas/Millimes" }
+        drawer: { $ref: "#/components/schemas/Drawer" }
+    CheckedCode:
+      type: object
+      required: [ref, playerId, playerName, amountMillimes, createdAt, expiresAt]
+      properties:
+        ref: { type: string }
+        playerId: { type: string }
+        playerName: { type: string }
+        amountMillimes: { $ref: "#/components/schemas/Millimes" }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+    PlayerList:
+      type: object
+      required: [players, counts]
+      properties:
+        players:
+          type: array
+          items:
+            type: object
+            required: [id, name, maskedMobile, cashMillimes, lastTopUpAt, device, status, createdAt]
+            properties:
+              id: { type: string }
+              name: { type: string }
+              maskedMobile: { type: string }
+              cashMillimes: { $ref: "#/components/schemas/Millimes" }
+              lastTopUpAt: { type: [string, "null"], format: date-time }
+              device:
+                type: [object, "null"]
+                required: [label, ip]
+                properties: { label: { type: string }, ip: { type: string } }
+              status: { type: string, enum: [new, active, onBreak] }
+              createdAt: { type: string, format: date-time }
+        counts:
+          type: object
+          required: [all, today, onBreak]
+          properties: { all: { type: integer }, today: { type: integer }, onBreak: { type: integer } }
+        nextCursor: { type: string }
+    CashOutCode:
+      type: object
+      required: [ref, amountMillimes, createdAt, expiresAt, counter]
+      properties:
+        ref: { type: string }
+        code: { type: string, description: "The 6 digits: only in the answers that made them (request, resend)" }
+        amountMillimes: { $ref: "#/components/schemas/Millimes" }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        counter:
+          type: object
+          required: [id, name]
+          properties: { id: { type: string }, name: { type: string } }
+    CodeCancelled:
+      type: object
+      required: [ref, codeRef, amountMillimes, cashMillimes]
+      properties:
+        ref: { type: string }
+        codeRef: { type: string }
+        amountMillimes: { $ref: "#/components/schemas/Millimes" }
+        cashMillimes: { $ref: "#/components/schemas/Millimes" }
+
+    # ── M7: the player account ──
+    CounterOptions:
+      type: object
+      required: [counters]
+      properties:
+        counters:
+          type: array
+          items:
+            type: object
+            required: [id, name, address, openingHours]
+            properties: { id: { type: string }, name: { type: string }, address: { type: string }, openingHours: { type: string } }
+    SignupChallenge:
+      type: object
+      required: [challengeId]
+      properties: { challengeId: { type: string } }
+    SignupVerified:
+      type: object
+      required: [verificationToken]
+      properties: { verificationToken: { type: string } }
+    SignupRequest:
+      type: object
+      required: [verificationToken, password, firstName, lastName, dob, governorate, address, counterId, offer, marketing, termsAccepted]
+      properties:
+        verificationToken: { type: string }
+        email: { type: string }
+        password: { type: string, minLength: 8 }
+        firstName: { type: string }
+        lastName: { type: string }
+        dob: { type: string, format: date }
+        governorate: { type: string }
+        address: { type: string }
+        counterId: { type: string }
+        offer: { type: string, enum: [sports, casino, none] }
+        marketing: { type: boolean }
+        termsAccepted: { type: boolean }
+    Me:
+      type: object
+      required: [id, name, mobile, email, dob, governorate, address, language, oddsFormat, marketing, welcomeOffer, detailsLocked, verified, counter]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        mobile: { type: string, description: "+216XXXXXXXX, the player's own" }
+        email: { type: [string, "null"] }
+        dob: { type: [string, "null"], format: date }
+        governorate: { type: [string, "null"] }
+        address: { type: [string, "null"] }
+        language: { type: string, enum: [en, fr, ar] }
+        oddsFormat: { type: string, enum: [decimal, fractional] }
+        marketing: { type: boolean }
+        welcomeOffer: { type: string, enum: [sports, casino, none] }
+        detailsLocked: { type: boolean, description: Name and date of birth checked; corrections at the counter }
+        verified: { type: boolean }
+        counter:
+          type: object
+          required: [id, name, address, openingHours]
+          properties: { id: { type: string }, name: { type: string }, address: { type: string }, openingHours: { type: string } }
+    MePatch:
+      type: object
+      additionalProperties: false
+      properties:
+        email: { type: string, description: '"" removes the email' }
+        address: { type: string }
+        language: { type: string, enum: [en, fr, ar] }
+        oddsFormat: { type: string, enum: [decimal, fractional] }
+        marketing: { type: boolean }
+    Verification:
+      type: object
+      required: [steps, complete]
+      properties:
+        steps:
+          type: array
+          items:
+            type: object
+            required: [key, status]
+            properties:
+              key: { type: string, enum: [mobile, details, proofOfAddress] }
+              status: { type: string, enum: [todo, checking, in_review, done, rejected] }
+              reason: { type: string, description: Why the proof was rejected (an error key from the check, or the reviewer's words) }
+        complete: { type: boolean }
+    UploadUrl:
+      type: object
+      required: [url, objectKey, expiresAt]
+      properties: { url: { type: string }, objectKey: { type: string }, expiresAt: { type: string, format: date-time } }
+    VerificationQueue:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [id, contentType, status, submittedAt, url, player]
+            properties:
+              id: { type: string }
+              contentType: { type: string }
+              status: { type: string, enum: [checking, in_review, approved, rejected] }
+              submittedAt: { type: string, format: date-time }
+              url: { type: string, description: A 5-minute link to the checked copy; empty unless in review }
+              player:
+                type: object
+                required: [id, name, counter]
+                properties: { id: { type: string }, name: { type: string }, counter: { type: string } }
+    VerificationDecision:
+      type: object
+      required: [id, status]
+      properties: { id: { type: string }, status: { type: string, enum: [approved, rejected] } }
+    Wallet:
+      type: object
+      required: [cashMillimes, bonusMillimes, holdMillimes, debtMillimes, withdrawableMillimes, monthly, code]
+      properties:
+        monthly:
+          type: object
+          description: This Tunis month's winnings against the monthly maximum (100,000 TND); real-money play pauses at it until resetsAt
+          required: [paidMillimes, capMillimes, resetsAt]
+          properties:
+            paidMillimes: { $ref: "#/components/schemas/Millimes" }
+            capMillimes: { $ref: "#/components/schemas/Millimes" }
+            resetsAt: { type: string, format: date-time, description: "The next month's 1st, 00:00 in Tunis" }
+        cashMillimes: { $ref: "#/components/schemas/Millimes" }
+        bonusMillimes: { $ref: "#/components/schemas/Millimes" }
+        holdMillimes: { $ref: "#/components/schemas/Millimes" }
+        debtMillimes: { $ref: "#/components/schemas/Millimes" }
+        withdrawableMillimes: { $ref: "#/components/schemas/Millimes" }
+        code:
+          type: [object, "null"]
+          required: [ref, amountMillimes, createdAt, expiresAt, counter]
+          properties:
+            ref: { type: string }
+            amountMillimes: { $ref: "#/components/schemas/Millimes" }
+            createdAt: { type: string, format: date-time }
+            expiresAt: { type: string, format: date-time }
+            counter: { type: object, required: [id, name], properties: { id: { type: string }, name: { type: string } } }
+    Movements:
+      type: object
+      required: [rows]
+      properties:
+        rows:
+          type: array
+          items:
+            type: object
+            required: [at, kind, ref, status, amountMillimes]
+            properties:
+              at: { type: string, format: date-time }
+              kind: { type: string, enum: [cashTopUp, deposit, cashOut, withdrawal, cashback, received] }
+              ref: { type: string }
+              status: { type: string, enum: [completed, pending, failed, paid, notPaid, waiting, collected, cancelled, expired] }
+              amountMillimes: { $ref: "#/components/schemas/Millimes" }
+        nextCursor: { type: string }
+    Deposit:
+      type: object
+      required: [ref, status, method, amountMillimes, redirectUrl, createdAt]
+      properties:
+        ref: { type: string }
+        status: { type: string, enum: [pending, succeeded, failed] }
+        method: { type: string, enum: [card, eWallet, mobile, bank, voucher] }
+        amountMillimes: { $ref: "#/components/schemas/Millimes" }
+        redirectUrl: { type: string, description: "The provider's hosted page; the player's browser goes there" }
+        createdAt: { type: string, format: date-time }
+    Withdrawal:
+      type: object
+      required: [ref, status, method, amountMillimes, createdAt]
+      properties:
+        ref: { type: string }
+        status: { type: string, enum: [pending, succeeded, failed] }
+        method: { type: string, enum: [card, mobile, bank] }
+        amountMillimes: { $ref: "#/components/schemas/Millimes" }
+        createdAt: { type: string, format: date-time }
+    QueuedPayment:
+      type: object
+      required: [ref, direction, method, amountMillimes, status, flag, playerId, playerName, createdAt]
+      properties:
+        ref: { type: string }
+        direction: { type: string, enum: [deposit, withdrawal] }
+        method: { type: string }
+        amountMillimes: { $ref: "#/components/schemas/Millimes" }
+        status: { type: string, enum: [pending, succeeded, failed, unsent, manual] }
+        flag: { type: [string, "null"], enum: [amount_mismatch, provider_ref_mismatch, conflicting_outcome, null] }
+        playerId: { type: string }
+        playerName: { type: string }
+        createdAt: { type: string, format: date-time }
+    PayoutClosed:
+      type: object
+      required: [ref, status]
+      properties:
+        ref: { type: string }
+        status: { type: string, enum: [succeeded, failed] }
+    Safer:
+      type: object
+      required: [lossLimit, pending, lossThisPeriodMillimes, realityCheckMinutes, breakUntil, excludedUntil]
+      properties:
+        lossLimit:
+          type: [object, "null"]
+          required: [period, amountMillimes]
+          properties:
+            period: { type: string, enum: [day, week, month] }
+            amountMillimes: { $ref: "#/components/schemas/Millimes" }
+        pending:
+          type: [object, "null"]
+          description: A raise, a looser limit or a removal (amountMillimes null), applied at from
+          required: [period, amountMillimes, from]
+          properties:
+            period: { type: [string, "null"] }
+            amountMillimes: { type: [integer, "null"] }
+            from: { type: string, format: date-time }
+        lossThisPeriodMillimes: { type: [integer, "null"] }
+        realityCheckMinutes: { type: [integer, "null"] }
+        breakUntil: { type: [string, "null"], format: date-time }
+        excludedUntil: { type: [string, "null"], format: date-time }
+    SessionSummary:
+      type: object
+      required: [signedInAt, netMillimes]
+      properties: { signedInAt: { type: string, format: date-time }, netMillimes: { $ref: "#/components/schemas/Millimes" } }
+    MySessions:
+      type: object
+      required: [thisDevice, recent]
+      properties:
+        thisDevice:
+          type: object
+          required: [kind, label, ip, since]
+          properties: { kind: { type: string }, label: { type: string }, ip: { type: string }, since: { type: string, format: date-time } }
+        recent:
+          type: array
+          items:
+            type: object
+            required: [at, ref, result, ip, device]
+            properties:
+              at: { type: string, format: date-time }
+              ref: { type: string, description: The SI- reference; empty for a session's end }
+              result: { type: string, enum: [signedIn, refused, loggedOut, signedOutElsewhere, ipChanged, deviceChanged, ended] }
+              ip: { type: string, description: Masked IP }
+              device:
+                type: [object, "null"]
+                required: [kind, label]
+                properties: { kind: { type: string }, label: { type: string } }
+    Channels:
+      type: object
+      required: [sms, email, push]
+      properties: { sms: { type: boolean }, email: { type: boolean }, push: { type: boolean } }
+    Preferences:
+      type: object
+      required: [security, cashback, money, bets, live, offers]
+      properties:
+        security: { $ref: "#/components/schemas/Channels" }
+        cashback: { $ref: "#/components/schemas/Channels" }
+        money: { $ref: "#/components/schemas/Channels" }
+        bets: { $ref: "#/components/schemas/Channels" }
+        live: { $ref: "#/components/schemas/Channels" }
+        offers: { $ref: "#/components/schemas/Channels" }
+    ChannelsPatch:
+      type: object
+      additionalProperties: false
+      properties: { sms: { type: boolean }, email: { type: boolean }, push: { type: boolean } }
+    PreferencesPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        cashback: { $ref: "#/components/schemas/ChannelsPatch" }
+        money: { $ref: "#/components/schemas/ChannelsPatch" }
+        bets: { $ref: "#/components/schemas/ChannelsPatch" }
+        live: { $ref: "#/components/schemas/ChannelsPatch" }
+        offers: { $ref: "#/components/schemas/ChannelsPatch" }
+    PreferencesSaved:
+      type: object
+      required: [preferences]
+      properties: { preferences: { $ref: "#/components/schemas/Preferences" } }
+    Notifications:
+      type: object
+      required: [items, preferences]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [id, topic, template, data, createdAt, read]
+            properties:
+              id: { type: string }
+              topic: { type: string, enum: [security, cashback, money, bets, live, offers] }
+              template: { type: string, description: Rendered by the page in the reader's language }
+              data: { type: object }
+              createdAt: { type: string, format: date-time }
+              read: { type: boolean }
+        preferences: { $ref: "#/components/schemas/Preferences" }
+        nextCursor: { type: string }
+    Favourites:
+      type: object
+      required: [slugs]
+      properties: { slugs: { type: array, items: { type: string } } }
+    # ---- Casino (M10) ----
+    GameKind: { type: string, enum: [slots, crash, table, jackpot, live] }
+    JackpotWeek:
+      type: object
+      required: [startsAt, endsAt, stakeShareBP, drops]
+      properties:
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        stakeShareBP: { type: integer, description: "The week's share of each stake, both tiers, in basis points" }
+        drops:
+          type: array
+          items:
+            type: object
+            required: [tier, amountMillimes, currentMillimes]
+            properties:
+              tier: { type: string, enum: [minor, major] }
+              amountMillimes: { $ref: "#/components/schemas/Millimes" }
+              currentMillimes: { allOf: [{ $ref: "#/components/schemas/Millimes" }], description: "Paid once won, else the amount grown so far" }
+              wonBy: { type: string, description: The winner's public ID }
+              game: { type: string, description: The game the winning stake was on }
+              wonAt: { type: string, format: date-time }
+    Game:
+      type: object
+      required: [slug, title, provider, kind, featured, rtpBP]
+      properties:
+        slug: { type: string }
+        title: { type: string }
+        provider: { type: string, description: The game's studio }
+        kind: { $ref: "#/components/schemas/GameKind" }
+        category: { type: string, description: "Live tables: roulette, blackjack, baccarat, gameShows, poker; tables: the game" }
+        badge: { type: string, enum: [hot, new, jackpot] }
+        featured: { type: boolean }
+        rtpBP: { type: integer, description: The RTP in force, in basis points }
+        minMillimes: { $ref: "#/components/schemas/Millimes" }
+        maxMillimes: { $ref: "#/components/schemas/Millimes" }
+    GameList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Game" } }
+        nextCursor: { type: string }
+    GameRound:
+      type: object
+      required: [round, game, slug, kind, at, stakeMillimes, winMillimes, unpaidMillimes, status]
+      properties:
+        round: { type: string, description: The aggregator's round ID }
+        game: { type: string, description: The game's title }
+        slug: { type: string }
+        kind: { $ref: "#/components/schemas/GameKind" }
+        at: { type: string, format: date-time }
+        stakeMillimes: { $ref: "#/components/schemas/Millimes" }
+        winMillimes: { $ref: "#/components/schemas/Millimes" }
+        unpaidMillimes: { $ref: "#/components/schemas/Millimes", description: "Won past the month's maximum winnings, not paid" }
+        status: { type: string, enum: [open, settled, cancelled], description: "cancelled: every stake given back" }
+        cashedOutAt: { type: string, description: "Crash games: the multiplier the player cashed out at, as 1.85" }
+        crashedAt: { type: string, description: "Crash games: where the round crashed" }
+    GameRounds:
+      type: object
+      required: [items, totals, counts]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/GameRound" } }
+        totals:
+          type: object
+          required: [stakeMillimes, winMillimes, rounds]
+          properties:
+            stakeMillimes: { $ref: "#/components/schemas/Millimes" }
+            winMillimes: { $ref: "#/components/schemas/Millimes" }
+            rounds: { type: integer }
+        counts: { type: object, additionalProperties: { type: integer }, description: Rounds per kind over the whole period (the filter chips) }
+        nextCursor: { type: string }
+    RtpGame:
+      type: object
+      required: [slug, title, kind, variants, rtpBP, editable]
+      properties:
+        slug: { type: string }
+        title: { type: string }
+        kind: { $ref: "#/components/schemas/GameKind" }
+        variants: { type: array, items: { type: integer }, description: The certified RTPs, in basis points; a choice must be one }
+        rtpBP: { type: integer, description: In force at the aggregator }
+        editable: { type: boolean, description: "false: the aggregator can't change this game's RTP" }
+    SportList:
+      type: object
+      required: [sports, topLeagues]
+      properties:
+        sports: { type: array, items: { $ref: "#/components/schemas/SportCount" } }
+        topLeagues: { type: array, items: { $ref: "#/components/schemas/Competition" }, description: The Top leagues chips, in order }
+    SportCount:
+      type: object
+      required: [key, events, live]
+      properties:
+        key: { type: string, description: "The frontend's sport key: football, basketball, tennis, …" }
+        events: { type: integer, description: Live and upcoming events }
+        live: { type: integer }
+    Competition:
+      type: object
+      required: [id, sport, category, name]
+      properties:
+        id: { type: integer, minimum: 1, maximum: 9007199254740991, x-go-type: int64 }
+        sport: { type: string }
+        category: { type: string, description: "Its country or region, as Tunisia · Ligue 1 shows it; empty for an international one" }
+        name: { type: string }
+    EventStatus: { type: string, enum: [not_started, live, finished] }
+    Score:
+      type: object
+      required: [home, away]
+      properties:
+        home: { type: integer, minimum: 0 }
+        away: { type: integer, minimum: 0 }
+    SportOutcome:
+      type: object
+      required: [id, name, open]
+      properties:
+        id: { type: integer, minimum: 1, maximum: 9007199254740991, x-go-type: int64 }
+        name: { type: string }
+        oddsCenti: { type: integer, minimum: 101, maximum: 100000, description: "Decimal odds in hundredths (145 = 1.45); absent without a price" }
+        version: { type: integer, minimum: 1, maximum: 9007199254740991, x-go-type: int64, description: The price's version; a bet carries the one the player saw }
+        open: { type: boolean, description: "Takes bets now: its market open and its price live" }
+    Market:
+      type: object
+      required: [id, type, specifiers, status, outcomes]
+      properties:
+        id: { type: integer, minimum: 1, maximum: 9007199254740991, x-go-type: int64 }
+        type: { type: string, description: "The feed's market type: 1x2, winner, total, …" }
+        specifiers: { type: string, description: "The line, as total's 2.5; empty when none" }
+        status: { type: string, enum: [open, suspended] }
+        outcomes: { type: array, items: { $ref: "#/components/schemas/SportOutcome" } }
+    EventSummary:
+      type: object
+      required: [id, sport, competition, home, away, startTime, status, openMarkets]
+      properties:
+        id: { type: integer, minimum: 1, maximum: 9007199254740991, x-go-type: int64 }
+        sport: { type: string }
+        competition: { $ref: "#/components/schemas/Competition" }
+        home: { type: string }
+        away: { type: string }
+        startTime: { type: string, format: date-time }
+        status: { $ref: "#/components/schemas/EventStatus" }
+        score: { $ref: "#/components/schemas/Score" }
+        openMarkets: { type: integer, description: Markets open now (the page's +N more) }
+        main: { $ref: "#/components/schemas/Market" }
+    EventList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/EventSummary" } }
+        nextCursor: { type: string }
+    EventDetail:
+      type: object
+      required: [id, sport, competition, home, away, startTime, status, openMarkets, markets]
+      properties:
+        id: { type: integer, minimum: 1, maximum: 9007199254740991, x-go-type: int64 }
+        sport: { type: string }
+        competition: { $ref: "#/components/schemas/Competition" }
+        home: { type: string }
+        away: { type: string }
+        startTime: { type: string, format: date-time }
+        status: { $ref: "#/components/schemas/EventStatus" }
+        score: { $ref: "#/components/schemas/Score" }
+        openMarkets: { type: integer }
+        markets: { type: array, items: { $ref: "#/components/schemas/Market" } }
+    Selection:
+      type: object
+      description: An outcome at a price, as the player saw it (a slip), as a bet took it, or as it is now (PRICE_CHANGED)
+      required: [outcomeId, oddsCenti, priceVersion]
+      properties:
+        outcomeId: { type: integer, minimum: 1, maximum: 9007199254740991, x-go-type: int64 }
+        oddsCenti: { type: integer, minimum: 101, maximum: 100000, description: "Decimal odds in hundredths (145 = 1.45)" }
+        priceVersion: { type: integer, minimum: 1, maximum: 9007199254740991, x-go-type: int64 }
+    Bet:
+      type: object
+      required: [ref, mode, status, stakeMillimes, potentialReturnMillimes, placedAt, selections]
+      properties:
+        ref: { type: string, description: BT- }
+        mode: { type: string, enum: [single, multiple] }
+        status: { type: string, enum: [open, won, lost, void, cashed_out] }
+        stakeMillimes: { $ref: "#/components/schemas/Millimes" }
+        potentialReturnMillimes: { $ref: "#/components/schemas/Millimes" }
+        placedAt: { type: string, format: date-time }
+        selections: { type: array, items: { $ref: "#/components/schemas/Selection" } }
+    MyBet:
+      type: object
+      description: A bet in the player's list. cashOutMillimes is its cash-out offer now, absent when there's none.
+      required: [ref, mode, status, stakeMillimes, potentialReturnMillimes, paidMillimes, unpaidMillimes, placedAt, selections]
+      properties:
+        ref: { type: string, description: BT- }
+        mode: { type: string, enum: [single, multiple] }
+        status: { type: string, enum: [open, won, lost, void, cashed_out] }
+        stakeMillimes: { $ref: "#/components/schemas/Millimes" }
+        potentialReturnMillimes: { $ref: "#/components/schemas/Millimes" }
+        paidMillimes: { $ref: "#/components/schemas/Millimes" }
+        unpaidMillimes: { $ref: "#/components/schemas/Millimes", description: "A won bet's return past the month's maximum winnings, not paid" }
+        placedAt: { type: string, format: date-time }
+        settledAt: { type: string, format: date-time }
+        cashOutMillimes: { $ref: "#/components/schemas/Millimes" }
+        selections: { type: array, items: { $ref: "#/components/schemas/MyBetSelection" } }
+    MyBetSelection:
+      type: object
+      description: A bet's selection at the price it took, with its outcome, market and event as they stand
+      required: [outcomeId, oddsCenti, priceVersion, name, market, event]
+      properties:
+        outcomeId: { type: integer, minimum: 1, maximum: 9007199254740991, x-go-type: int64 }
+        oddsCenti: { type: integer, minimum: 101, maximum: 100000 }
+        priceVersion: { type: integer, minimum: 1, maximum: 9007199254740991, x-go-type: int64 }
+        name: { type: string, description: The outcome's name }
+        result: { type: string, enum: [won, lost, void], description: Absent until its market has a result }
+        market:
+          type: object
+          required: [id, type, specifiers]
+          properties:
+            id: { type: integer, minimum: 1, maximum: 9007199254740991, x-go-type: int64 }
+            type: { type: string }
+            specifiers: { type: string }
+        event:
+          type: object
+          required: [id, sport, home, away, startTime, status]
+          properties:
+            id: { type: integer, minimum: 1, maximum: 9007199254740991, x-go-type: int64 }
+            sport: { type: string }
+            home: { type: string }
+            away: { type: string }
+            startTime: { type: string, format: date-time }
+            status: { type: string, enum: [not_started, live, finished] }
+            score: { $ref: "#/components/schemas/Score" }
+
+  responses:
+    Problem:
+      description: An error (`code` says which; spec §8.2)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Problem" }
+
+    Unauthenticated:
+      description: Not signed in on this device
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          examples:
+            noSession:
+              value: { code: UNAUTHENTICATED, message: Log in to continue., details: { reason: NO_SESSION } }
+
+    RateLimited:
+      description: Too many attempts; `Retry-After` gives the seconds to wait
+      headers:
+        Retry-After: { schema: { type: integer } }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          examples:
+            limited:
+              value: { code: RATE_LIMITED, message: Too many attempts. Try again later. }
+
+  examples:
+    SettingsBody:
+      value:
+        settings:
+          signIn: { oneDevice: true, oneIp: false, secondDevice: kick }
+          counters: { dailyCashOutLimitMillimes: null, codeValidHours: null }
+          cashback: { rateBP: 1000, payoutAt: null, products: [sports, casino, liveCasino] }
+          betting: { maxStakeMillimes: null, maxPayoutMillimes: null, liveDelaySeconds: null, cashOutMarginBP: null }
+          sms: { perMobilePerDay: null, perIpPerDay: 1000 }
+          passwordReset: { mode: null }
+          rtp: { floorBP: null, ceilingBP: null }
+          promos: { terms: null }
+        placeholders: [counters.dailyCashOutLimit, counters.codeValidHours, cashback.payoutAt, betting.maxStake, betting.maxPayout, betting.liveDelaySeconds, betting.cashOutMargin, sms.perMobilePerDay, passwordReset.mode, rtp.floor, rtp.ceiling]
+    PlayerSession:
+      value: { accountId: PL-1002, role: player, name: Amira Ben Salah, parentName: "0142 · Ariana Soghra" }
+    Me:
+      value:
+        id: P-104233
+        name: Yassine Mansouri
+        mobile: "+21620123456"
+        email: yassine.mansouri@example.com
+        dob: "1996-03-12"
+        governorate: Ariana
+        address: "[STREET ADDRESS], Ariana 2080"
+        language: fr
+        oddsFormat: decimal
+        marketing: false
+        welcomeOffer: sports
+        detailsLocked: true
+        verified: false
+        counter: { id: "0142", name: Ariana Soghra, address: "14 avenue de la République, Ariana", openingHours: "9:00–22:00" }
+    VerificationToDo:
+      value:
+        steps: [{ key: mobile, status: done }, { key: details, status: done }, { key: proofOfAddress, status: todo }]
+        complete: false
+    VerificationChecking:
+      value:
+        steps: [{ key: mobile, status: done }, { key: details, status: done }, { key: proofOfAddress, status: checking }]
+        complete: false
+    Safer:
+      value:
+        lossLimit: { period: week, amountMillimes: 100000 }
+        pending: null
+        lossThisPeriodMillimes: 25000
+        realityCheckMinutes: 60
+        breakUntil: null
+        excludedUntil: null

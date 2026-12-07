@@ -1,0 +1,5 @@
+# Design sources and the dev-only fake API worker stay out of the deploy.
+LOGO.ai
+LOGO.psd
+LOGOsvg.svg
+mockServiceWorker.js

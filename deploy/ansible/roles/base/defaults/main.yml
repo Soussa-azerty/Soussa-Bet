@@ -1,0 +1,4 @@
+# The private network the VMs and the database share (deploy/terraform/ovh subnet).
+base_private_cidr: 10.10.0.0/24
+# Public addresses allowed to SSH before the Tunnel exists; [] once SSH goes through Cloudflare Access.
+base_ssh_bootstrap_cidrs: []

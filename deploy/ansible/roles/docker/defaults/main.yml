@@ -1,0 +1,4 @@
+# Docker Engine from Docker's Debian repository, versions from backend/TOOLS.md.
+docker_version: "5:29.9.2-1~debian.{{ ansible_facts.distribution_major_version }}~{{ ansible_facts.distribution_release }}"
+docker_containerd_version: "2.4.2-3~debian.{{ ansible_facts.distribution_major_version }}~{{ ansible_facts.distribution_release }}"
+docker_compose_version: "5.6.1-1~debian.{{ ansible_facts.distribution_major_version }}~{{ ansible_facts.distribution_release }}"

@@ -1,0 +1,2 @@
+# Sourced by a shell: a Windows checkout's CRLF would end every value with \r.
+*.env*.example text eol=lf

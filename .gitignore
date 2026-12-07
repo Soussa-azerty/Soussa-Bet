@@ -1,0 +1,10 @@
+# Crash dumps Git Bash (msys) writes on Windows.
+*.stackdump
+
+# Browser-check snapshots written by the Playwright tool.
+.playwright-mcp/
+
+# Filled-in env files hold secrets; only the .example templates are committed.
+*.env
+.env.*
+!.env*.example

@@ -1,0 +1,47 @@
+# OpenTelemetry Collector, one per app VM (plan Task 2.6), a container in deploy/compose/app.yml publishing no port.
+# In: OTLP/HTTP from the api (traces, metrics, logs) and cloudflared's Prometheus metrics. Out: Grafana Cloud (EU).
+# Environment (deploy.sh): DEPLOY_ENV, VM_NAME; otel.env (sops key otel_env): GRAFANA_OTLP_ENDPOINT, GRAFANA_OTLP_AUTH.
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318 # reachable only on the compose network
+
+  prometheus:
+    config:
+      scrape_configs:
+        # job and instance as Grafana Cloud would set them for an OTLP service, so the alerts group the same way.
+        - job_name: ${env:DEPLOY_ENV}/cloudflared
+          scrape_interval: 30s
+          static_configs:
+            - targets: ["cloudflared:2000"]
+          relabel_configs:
+            - target_label: instance
+              replacement: ${env:VM_NAME}
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 200
+  batch: {}
+
+exporters:
+  otlp_http/grafana:
+    endpoint: ${env:GRAFANA_OTLP_ENDPOINT} # the stack's OTLP endpoint, e.g. https://otlp-gateway-prod-eu-west-2.grafana.net/otlp
+    headers:
+      Authorization: Basic ${env:GRAFANA_OTLP_AUTH} # base64 of "<instance id>:<access policy token>"
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlp_http/grafana]
+    metrics:
+      receivers: [otlp, prometheus]
+      processors: [memory_limiter, batch]
+      exporters: [otlp_http/grafana]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlp_http/grafana]

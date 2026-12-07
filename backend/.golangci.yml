@@ -1,0 +1,41 @@
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+    - staticcheck
+    - gosec
+    - unused
+    - ineffassign
+    - misspell
+    - unparam
+    - forbidigo
+  settings:
+    govet:
+      enable:
+        - shadow
+    misspell:
+      ignore-rules:
+        - africain # Club Africain, a Tunisian club in the fake odds feed's matches
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^float(32|64)$
+          msg: money code uses integer millimes (money.Millimes) and basis points, never floating point
+  exclusions:
+    presets:
+      - std-error-handling
+    rules:
+      # forbidigo guards only the money packages (Global Constraints, plan 00-index).
+      - linters: [forbidigo]
+        path-except: ^internal/(money|ledger|cashback|cashout|counter|payments|casino|sports)/
+      # Test fixtures use fake credentials on purpose, and test handlers echo request data back.
+      - linters: [gosec]
+        path: _test\.go$
+        text: G101|G705
+
+formatters:
+  enable:
+    - gofmt

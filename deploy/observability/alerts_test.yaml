@@ -1,0 +1,171 @@
+# Unit tests of alerts.yaml (plan Task 2.6), on synthetic series named the way Grafana Cloud stores the OTLP metrics
+# (dots → underscores, unit s → _seconds, job = service.namespace/service.name, instance = service.instance.id):
+#   docker run --rm -v "$PWD/deploy/observability:/o" --entrypoint /bin/promtool prom/prometheus:v3.15.1 test rules /o/alerts_test.yaml
+rule_files: [alerts.yaml]
+evaluation_interval: 1m
+
+tests:
+  - name: 5xx above 1 % for 5 minutes pages; 0.5 % doesn't
+    interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="staging/soussabet-api",http_response_status_code="200"}'
+        values: '0+100x15'
+      - series: 'http_server_request_duration_seconds_count{job="staging/soussabet-api",http_response_status_code="503"}'
+        values: '0+2x15'
+      - series: 'http_server_request_duration_seconds_count{job="prod/soussabet-api",http_response_status_code="200"}'
+        values: '0+200x15'
+      - series: 'http_server_request_duration_seconds_count{job="prod/soussabet-api",http_response_status_code="500"}'
+        values: '0+1x15'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: Api5xxRate
+        exp_alerts:
+          - exp_labels: { severity: page, job: staging/soussabet-api }
+            exp_annotations:
+              summary: "More than 1% of API requests fail with 5xx on staging/soussabet-api"
+
+  - name: a failing readiness check pages after 2 minutes
+    interval: 1m
+    input_series:
+      - series: 'soussabet_ready{job="staging/soussabet-api",instance="app1"}'
+        values: '1 1 0 0 0 0 0'
+      - series: 'soussabet_ready{job="staging/soussabet-api",instance="app2"}'
+        values: '1 1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: ApiNotReady
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: ApiNotReady
+        exp_alerts:
+          - exp_labels: { severity: page, job: staging/soussabet-api, instance: app1 }
+            exp_annotations:
+              summary: "The api on app1 (staging/soussabet-api) fails its readiness checks"
+
+  - name: an api that stops reporting pages
+    interval: 1m
+    input_series:
+      - series: 'soussabet_ready{job="staging/soussabet-api",instance="app1"}'
+        values: '1x20'
+      - series: 'soussabet_ready{job="staging/soussabet-api",instance="app2"}'
+        values: '1 1 1'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ApiInstanceMissing
+        exp_alerts:
+          - exp_labels: { severity: page, job: staging/soussabet-api }
+            exp_annotations:
+              summary: "Fewer than 2 api instances report on staging/soussabet-api"
+
+  - name: fewer than 2 connected tunnel replicas pages; 2 don't
+    interval: 1m
+    input_series:
+      - series: 'cloudflared_tunnel_ha_connections{job="staging/cloudflared",instance="app1"}'
+        values: '4x10'
+      - series: 'cloudflared_tunnel_ha_connections{job="staging/cloudflared",instance="app2"}'
+        values: '4 4 0 0 0 0 0 0 0 0 0'
+      - series: 'cloudflared_tunnel_ha_connections{job="prod/cloudflared",instance="app1"}'
+        values: '4x10'
+      - series: 'cloudflared_tunnel_ha_connections{job="prod/cloudflared",instance="app2"}'
+        values: '4x10'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: TunnelReplicasLow
+        exp_alerts:
+          - exp_labels: { severity: page, job: staging/cloudflared }
+            exp_annotations:
+              summary: "Fewer than 2 tunnel replicas connected on staging/cloudflared"
+
+  - name: any reconciliation mismatch pages at once; clean runs don't
+    interval: 1m
+    input_series:
+      - series: 'ledger_reconcile_mismatches_total{job="staging/soussabet-worker",instance="app1"}'
+        values: '0 0 0 2 2 2'
+      - series: 'ledger_reconcile_mismatches_total{job="prod/soussabet-worker",instance="app2"}'
+        values: '0x5'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: LedgerReconcileMismatch
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: LedgerReconcileMismatch
+        exp_alerts:
+          - exp_labels: { severity: page, job: staging/soussabet-worker }
+            exp_annotations:
+              summary: "The ledger reconciliation on staging/soussabet-worker found mismatches: a person must investigate (table reconciliation_runs)"
+
+  - name: a code-check lockout pages, and stops paging 15 minutes later
+    interval: 1m
+    input_series:
+      - series: 'cashout_code_lockouts_total{job="prod/soussabet-api",instance="app1"}'
+        values: '0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: CashOutCodeLockout
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: CashOutCodeLockout
+        exp_alerts:
+          - exp_labels: { severity: page, job: prod/soussabet-api }
+            exp_annotations:
+              summary: "A counter's code checks were locked on prod/soussabet-api after 5 wrong codes (audit_log counter.code_lock)"
+      - eval_time: 20m
+        alertname: CashOutCodeLockout
+        exp_alerts: []
+
+  - name: cashback 30 minutes late pages; the next paid day clears it
+    interval: 1m
+    input_series:
+      # The latest fully paid day's payout time, Unix seconds: 0 (the test's start) until a day later the next one
+      # is paid at minute 1476.
+      - series: 'cashback_paid_through_seconds{job="prod/soussabet-worker",instance="worker1"}'
+        values: '0x1475 86400x60'
+    alert_rule_test:
+      - eval_time: 1469m
+        alertname: CashbackLate
+        exp_alerts: []
+      - eval_time: 1471m
+        alertname: CashbackLate
+        exp_alerts:
+          - exp_labels: { severity: page, job: prod/soussabet-worker }
+            exp_annotations:
+              summary: "The daily cashback on prod/soussabet-worker hasn't finished 30 minutes after its payout time (table cashback_runs)"
+      - eval_time: 1480m
+        alertname: CashbackLate
+        exp_alerts: []
+
+  - name: cashback still pages when the worker stops reporting
+    interval: 1m
+    input_series:
+      # The worker reports for an hour after paying the day, then goes silent.
+      - series: 'cashback_paid_through_seconds{job="prod/soussabet-worker",instance="worker1"}'
+        values: '0x60'
+    alert_rule_test:
+      - eval_time: 1469m
+        alertname: CashbackLate
+        exp_alerts: []
+      - eval_time: 1471m
+        alertname: CashbackLate
+        exp_alerts:
+          - exp_labels: { severity: page, job: prod/soussabet-worker }
+            exp_annotations:
+              summary: "The daily cashback on prod/soussabet-worker hasn't finished 30 minutes after its payout time (table cashback_runs)"
+
+  - name: a flagged payment pages, and stops paging 15 minutes later
+    interval: 1m
+    input_series:
+      - series: 'payments_flagged_total{job="prod/soussabet-api",instance="app1",reason="amount_mismatch"}'
+        values: '0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: PaymentFlagged
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: PaymentFlagged
+        exp_alerts:
+          - exp_labels: { severity: page, job: prod/soussabet-api, reason: amount_mismatch }
+            exp_annotations:
+              summary: "A payment was flagged (amount_mismatch) on prod/soussabet-api: no money moved; the owner settles it (payments.flag)"
+      - eval_time: 20m
+        alertname: PaymentFlagged
+        exp_alerts: []

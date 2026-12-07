@@ -1,0 +1,52 @@
+- name: Install the base packages
+  ansible.builtin.apt:
+    name: [nftables, unattended-upgrades, systemd-timesyncd]
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Turn on daily unattended security upgrades
+  ansible.builtin.copy:
+    src: 20auto-upgrades
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    mode: "0644"
+
+- name: Keep time in sync
+  ansible.builtin.systemd_service:
+    name: systemd-timesyncd
+    enabled: true
+    state: started
+
+- name: Write the firewall (inbound default drop)
+  ansible.builtin.template:
+    src: nftables.conf.j2
+    dest: /etc/nftables.conf
+    mode: "0644"
+    validate: nft -c -f %s
+  notify: Reload nftables
+
+- name: Start the firewall at boot
+  ansible.builtin.systemd_service:
+    name: nftables
+    enabled: true
+    state: started
+
+- name: SSH with keys only, no root
+  ansible.builtin.copy:
+    src: sshd-hardening.conf
+    dest: /etc/ssh/sshd_config.d/10-hardening.conf
+    mode: "0644"
+    validate: sshd -t -f %s
+  notify: Restart ssh
+
+- name: Create the journald drop-in folder
+  ansible.builtin.file:
+    path: /etc/systemd/journald.conf.d
+    state: directory
+    mode: "0755"
+
+- name: Cap the journal
+  ansible.builtin.copy:
+    src: journald-limits.conf
+    dest: /etc/systemd/journald.conf.d/10-limits.conf
+    mode: "0644"
+  notify: Restart journald

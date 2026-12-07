@@ -1,0 +1,6 @@
+# SMS texts in English (plan Task 4.5): key = text. notify.Render fills the {placeholders}; amounts arrive written
+# by money.Format. [BRAND] stays until the brand is chosen.
+otp = [BRAND]: your code is {code}. It expires in {minutes} min. Never share it.
+cashout_code = [BRAND]: your cash-out code is {code} for {amount}. Show it at your counter before {until}.
+new_password = [BRAND]: your new password is {password}. Keep it to yourself.
+device_takeover = [BRAND]: code {code} signs your account in on a new device and signs the other one out. Didn't ask? Ignore this message.

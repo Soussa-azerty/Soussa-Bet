@@ -1,0 +1,16 @@
+# First run: ssh to the public IPs (deploy/terraform/ovh output vm_public_ips) from an address in base_ssh_bootstrap_cidrs.
+# Once the Tunnel is up (Task 2.5), set base_ssh_bootstrap_cidrs to [] and go through Cloudflare Access instead:
+#   ansible_host: ssh-app1-staging.[DOMAIN]
+#   ansible_ssh_common_args: -o ProxyCommand="cloudflared access ssh --hostname %h"
+all:
+  children:
+    app:
+      hosts:
+        app1:
+          ansible_host: "[APP1 PUBLIC IP]"
+        app2:
+          ansible_host: "[APP2 PUBLIC IP]"
+      vars:
+        ansible_user: debian
+        base_private_cidr: 10.10.0.0/24
+        base_ssh_bootstrap_cidrs: []

@@ -1,0 +1,15 @@
+# The app VMs (plan Task 2.4): Debian stable hardened, Docker Engine. cloudflared and the api run as containers
+# (deploy/compose/app.yml, Task 2.5). The one-off database setup: `ansible-playbook site.yml --tags db-bootstrap`.
+- name: App VMs
+  hosts: app
+  become: true
+  roles:
+    - base
+    - docker
+
+- name: Database setup (once per PostgreSQL server, from the first app VM)
+  hosts: app[0]
+  become: true
+  tags: [never, db-bootstrap]
+  roles:
+    - database

@@ -1,0 +1,73 @@
+# Local development: PostgreSQL at the version pinned in backend/TOOLS.md. Start with `make dev` from backend/.
+# The profile `stack` adds the whole platform in containers (migrate, api, worker, the SPA behind nginx), with the
+# providers faked as outside production. From the repo root:
+#   docker compose -f deploy/compose/dev.yml --profile stack up -d --build
+#   docker compose -f deploy/compose/dev.yml --profile stack run --rm api seed --demo   # optional, once
+#   docker compose -f deploy/compose/dev.yml --profile stack down
+# Players on http://localhost:8000, staff on http://office.localhost:8000. The api publishes no port: nginx reaches it
+# on this network, and `make dev`'s API can keep 8080.
+name: soussabet-dev
+
+x-backend: &backend
+  build: ../../backend
+  image: soussabet-api
+  profiles: [stack]
+  environment:
+    ENV: dev
+    DATABASE_URL: postgres://postgres:postgres@postgres:5432/soussabet?sslmode=disable
+    HOST_PLAYER: localhost
+    HOST_OFFICE: office.localhost
+    HOST_HOOKS: hooks.localhost
+
+services:
+  migrate:
+    <<: *backend
+    command: ["migrate", "up"]
+    healthcheck: { disable: true } # the image's check calls the api's /readyz
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *backend
+    command: ["api"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    <<: *backend
+    command: ["worker"] # jobs and the fake sports feed: without it every market shows as closed after 45 s
+    healthcheck: { disable: true } # serves no HTTP
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  frontend:
+    build: ../../frontend
+    image: soussabet-frontend
+    profiles: [stack]
+    ports:
+      - "127.0.0.1:8000:80"
+    depends_on:
+      api:
+        condition: service_healthy # nginx won't start until it can resolve api
+
+  postgres:
+    image: postgres:18.6
+    environment:
+      POSTGRES_DB: soussabet
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres # local only; never reachable from outside this PC
+    ports:
+      - "127.0.0.1:5433:5432" # 5433: a PostgreSQL installed on the PC itself often holds 5432
+    volumes:
+      - pgdata:/var/lib/postgresql # PostgreSQL 18 images keep their data under this path
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d soussabet"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  pgdata: {}

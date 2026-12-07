@@ -1,0 +1,74 @@
+# One app VM (plan Tasks 2.5, 2.6, 13.1): the api, the worker, this VM's cloudflared replica of the environment's
+# tunnel, and the OpenTelemetry Collector that ships their telemetry and cloudflared's metrics to Grafana Cloud.
+# deploy/scripts/deploy.sh copies it to /opt/soussabet and runs it with API_IMAGE set to a signed image's digest.
+# No port is published: only cloudflared, on the same network, reaches api:8080, so nothing else can send the
+# CF-Connecting-IP header the API trusts (Step 3b). Secrets: env files decrypted to tmpfs (/run) by deploy.sh.
+name: soussabet
+
+services:
+  api:
+    image: ${API_IMAGE:?set API_IMAGE to ghcr.io/<owner>/soussabet-api@sha256:<digest>}
+    command: ["api"]
+    env_file: ${SECRETS_DIR:-/run/soussabet}/app.env
+    environment:
+      OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_SERVICE_NAME: soussabet-api
+      # job = <env>/soussabet-api and instance = the VM in Grafana Cloud (what the alerts group by).
+      OTEL_RESOURCE_ATTRIBUTES: service.namespace=${DEPLOY_ENV:-dev},service.instance.id=${VM_NAME:-local}
+    volumes:
+      - ${SECRETS_DIR:-/run/soussabet}/db-ca.pem:/etc/soussabet/db-ca.pem:ro # sslrootcert= in DATABASE_URL
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    stop_grace_period: 35s # the api drains for 30 s on SIGTERM
+    networks: [edge]
+
+  # The jobs (reconciliation, cashback, code expiry, reports): the worker holding the leader lock runs them, the
+  # other VMs' workers wait to take over (cmd/soussabet runWorker). Same image and secrets as the api; no HTTP, no port.
+  worker:
+    image: ${API_IMAGE:?set API_IMAGE to ghcr.io/<owner>/soussabet-api@sha256:<digest>}
+    command: ["worker"]
+    env_file: ${SECRETS_DIR:-/run/soussabet}/app.env
+    environment:
+      OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_SERVICE_NAME: soussabet-worker # the alerts' job <env>/soussabet-worker
+      OTEL_RESOURCE_ATTRIBUTES: service.namespace=${DEPLOY_ENV:-dev},service.instance.id=${VM_NAME:-local}
+    volumes:
+      - ${SECRETS_DIR:-/run/soussabet}/db-ca.pem:/etc/soussabet/db-ca.pem:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck: { disable: true } # the image's check calls the api's /readyz
+    restart: unless-stopped
+    networks: [edge]
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.10.7
+    command: ["tunnel", "--no-autoupdate", "--metrics", "0.0.0.0:2000", "run"] # metrics for the collector only
+    env_file: ${SECRETS_DIR:-/run/soussabet}/tunnel.env # TUNNEL_TOKEN
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [edge]
+
+  otel-collector:
+    image: otel/opentelemetry-collector:0.164.0
+    env_file: ${SECRETS_DIR:-/run/soussabet}/otel.env # GRAFANA_OTLP_ENDPOINT, GRAFANA_OTLP_AUTH
+    environment:
+      DEPLOY_ENV: ${DEPLOY_ENV:-dev}
+      VM_NAME: ${VM_NAME:-local}
+    volumes:
+      - ${APP_DIR:-/opt/soussabet}/otel-collector.yaml:/etc/otelcol/config.yaml:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    networks: [edge]
+
+networks:
+  edge: {}

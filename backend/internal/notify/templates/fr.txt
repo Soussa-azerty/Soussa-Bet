@@ -1,0 +1,5 @@
+# Textes SMS en français (plan, tâche 4.5) : clé = texte. Restent dans l'alphabet GSM-7 (accents é, è, à, ù).
+otp = [BRAND] : votre code est {code}. Il expire dans {minutes} min. Ne le partagez jamais.
+cashout_code = [BRAND] : votre code de retrait est {code} pour {amount}. Présentez-le à votre point de vente avant {until}.
+new_password = [BRAND] : votre nouveau mot de passe est {password}. Gardez-le pour vous.
+device_takeover = [BRAND] : le code {code} connecte votre compte sur un nouvel appareil et déconnecte l'autre. Vous n'avez rien demandé ? Ignorez ce message.

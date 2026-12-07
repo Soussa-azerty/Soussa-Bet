@@ -1,0 +1,7 @@
+# sops + age for deploy/secrets (plan Task 2.5). The private key stays with the user and in the GitHub secret
+# SOPS_AGE_KEY, never in the repo. Until the user runs age-keygen and pastes the public key here, encryption fails.
+creation_rules:
+  - path_regex: deploy/secrets/staging\.enc\.yaml$
+    age: "[AGE PUBLIC KEY FOR STAGING]"
+  - path_regex: deploy/secrets/prod\.enc\.yaml$
+    age: "[AGE PUBLIC KEY FOR PROD]"

@@ -1,0 +1,21 @@
+# Reviewed findings that aren't secrets (one fingerprint per line).
+# Demo starting password prefilled on the Create admin screen ("Kennel-2651-Ari", sample data from the designs).
+405474e93e657bce162e6d0b560b457f0e051afb:frontend/src/routes/super-admin/CreateAdminPage.tsx:generic-api-key:33
+# Reviewed 2026-11-25 (M13 Task 13.3 Step 2); none is a secret:
+# M7's sample sign-up verificationToken "k1.c2lnbnVw…" = "k1." + base64("signup-token-example"), the openapi example
+# and the two places generated from it or copying it.
+6ae418b7d1c1c8f05883b8d9ef08de454cb70d99:backend/api/openapi.yaml:generic-api-key:1255
+6ae418b7d1c1c8f05883b8d9ef08de454cb70d99:frontend/src/mocks/examples.gen.ts:generic-api-key:805
+6ae418b7d1c1c8f05883b8d9ef08de454cb70d99:frontend/src/routes/account/account.test.tsx:generic-api-key:59
+# Idempotency-Key UUIDs in tests (a client-chosen request ID, not a credential).
+09985557d2ca5a6e2cef8ceb39697c562dbbaac2:backend/internal/counter/topup_test.go:generic-api-key:16
+443b7830844f6159375438b4364511bb2a2fa574:frontend/src/shared/api/client.test.ts:generic-api-key:51
+b0ed10b516e378b43d35f282ad691995f48cbd5a:backend/internal/idem/middleware_test.go:generic-api-key:31
+b0ed10b516e378b43d35f282ad691995f48cbd5a:backend/internal/idem/middleware_test.go:generic-api-key:58
+# Demo passwords in tests, in the designs' Word-NNNN-Town style, used only against throwaway test databases.
+1eecffbc671717b825dd6ba1f2f55eb34579d623:backend/internal/office/settings_test.go:generic-api-key:152
+d2a59ef669f41b4bbc2285fc0103ad99171524cc:backend/internal/office/create_test.go:generic-api-key:17
+443b7830844f6159375438b4364511bb2a2fa574:backend/internal/auth/reset_test.go:generic-api-key:210
+1d6cef578e28cb8c2bd9f953536546c43e580417:backend/internal/auth/reset_test.go:generic-api-key:194
+1d6cef578e28cb8c2bd9f953536546c43e580417:backend/internal/auth/reset_test.go:generic-api-key:202
+b0ed10b516e378b43d35f282ad691995f48cbd5a:backend/internal/audit/audit_test.go:generic-api-key:86

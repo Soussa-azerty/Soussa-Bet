@@ -1,0 +1,491 @@
+# sqlc compiles each package's .sql queries against the migrations (run `make gen`). One entry per package; the
+# generated files sit next to the queries and are committed.
+version: "2"
+sql:
+  - engine: postgresql
+    schema: migrations
+    queries: internal/accounts/store.sql
+    gen:
+      go:
+        package: accounts
+        out: internal/accounts
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        output_db_file_name: sqlc_db.go
+        output_models_file_name: sqlc_models.go
+        overrides:
+          - column: accounts.role
+            go_type: {type: Role}
+  - engine: postgresql
+    schema: migrations
+    queries: internal/ledger
+    gen:
+      go:
+        package: ledger
+        out: internal/ledger
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        output_db_file_name: sqlc_db.go
+        output_models_file_name: sqlc_models.go
+        overrides:
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: date
+            go_type: time.Time
+  - engine: postgresql
+    schema: migrations
+    queries: internal/idem
+    gen:
+      go:
+        package: idem
+        out: internal/idem
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        output_db_file_name: sqlc_db.go
+        output_models_file_name: sqlc_models.go
+        overrides:
+          - db_type: uuid
+            go_type: {import: uuid, type: UUID}
+  - engine: postgresql
+    schema: migrations
+    queries: internal/jobs
+    gen:
+      go:
+        package: jobs
+        out: internal/jobs
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        output_db_file_name: sqlc_db.go
+        output_models_file_name: sqlc_models.go
+  - engine: postgresql
+    schema: migrations
+    queries: internal/seed
+    gen:
+      go:
+        package: seed
+        out: internal/seed
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        output_db_file_name: sqlc_db.go
+        output_models_file_name: sqlc_models.go
+  - engine: postgresql
+    schema: migrations
+    queries: internal/audit
+    gen:
+      go:
+        package: audit
+        out: internal/audit
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        output_db_file_name: sqlc_db.go
+        output_models_file_name: sqlc_models.go
+        overrides:
+          - db_type: timestamptz
+            go_type: time.Time
+  - engine: postgresql
+    schema: migrations
+    queries: internal/settings
+    gen:
+      go:
+        package: settings
+        out: internal/settings
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        output_db_file_name: sqlc_db.go
+        output_models_file_name: sqlc_models.go
+  - engine: postgresql
+    schema: migrations
+    queries: internal/ratelimit
+    gen:
+      go:
+        package: ratelimit
+        out: internal/ratelimit
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        output_db_file_name: sqlc_db.go
+        output_models_file_name: sqlc_models.go
+        overrides:
+          - db_type: timestamptz
+            go_type: time.Time
+  - engine: postgresql
+    schema: migrations
+    queries: internal/notify/outbox.sql
+    gen:
+      go:
+        package: notify
+        out: internal/notify
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        output_db_file_name: sqlc_db.go
+        output_models_file_name: sqlc_models.go
+        overrides:
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: timestamptz
+            nullable: true
+            go_type: {import: time, type: Time, pointer: true}
+  - engine: postgresql
+    schema: migrations
+    queries: internal/otp
+    gen:
+      go:
+        package: otp
+        out: internal/otp
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        output_db_file_name: sqlc_db.go
+        output_models_file_name: sqlc_models.go
+        overrides:
+          - db_type: uuid
+            go_type: {import: uuid, type: UUID}
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: timestamptz
+            nullable: true
+            go_type: {import: time, type: Time, pointer: true}
+  - engine: postgresql
+    schema: migrations
+    queries: internal/auth/store.sql
+    gen:
+      go:
+        package: auth
+        out: internal/auth
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        output_db_file_name: sqlc_db.go
+        output_models_file_name: sqlc_models.go
+        overrides:
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: timestamptz
+            nullable: true
+            go_type: {import: time, type: Time, pointer: true}
+  - engine: postgresql
+    schema: migrations
+    queries: internal/office
+    gen:
+      go:
+        package: office
+        out: internal/office
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        output_db_file_name: sqlc_db.go
+        output_models_file_name: sqlc_models.go
+        overrides:
+          - db_type: uuid
+            go_type: {import: uuid, type: UUID}
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: timestamptz
+            nullable: true
+            go_type: {import: time, type: Time, pointer: true}
+  - engine: postgresql
+    schema: migrations
+    queries: internal/reports
+    gen:
+      go:
+        package: reports
+        out: internal/reports
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        output_db_file_name: sqlc_db.go
+        output_models_file_name: sqlc_models.go
+        overrides:
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: date
+            go_type: time.Time
+  - engine: postgresql
+    schema: migrations
+    queries: internal/cashout
+    gen:
+      go:
+        package: cashout
+        out: internal/cashout
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        output_db_file_name: sqlc_db.go
+        output_models_file_name: sqlc_models.go
+        overrides:
+          - db_type: uuid
+            go_type: {import: uuid, type: UUID}
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: timestamptz
+            nullable: true
+            go_type: {import: time, type: Time, pointer: true}
+          - db_type: date
+            go_type: time.Time
+  - engine: postgresql
+    schema: migrations
+    queries: internal/counter
+    gen:
+      go:
+        package: counter
+        out: internal/counter
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        output_db_file_name: sqlc_db.go
+        output_models_file_name: sqlc_models.go
+        overrides:
+          - db_type: uuid
+            go_type: {import: uuid, type: UUID}
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: timestamptz
+            nullable: true
+            go_type: {import: time, type: Time, pointer: true}
+          - db_type: date
+            go_type: time.Time
+  - engine: postgresql
+    schema: migrations
+    queries: internal/player
+    gen:
+      go:
+        package: player
+        out: internal/player
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        output_db_file_name: sqlc_db.go
+        output_models_file_name: sqlc_models.go
+        overrides:
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: timestamptz
+            nullable: true
+            go_type: {import: time, type: Time, pointer: true}
+          - db_type: date
+            go_type: time.Time
+  - engine: postgresql
+    schema: migrations
+    queries: internal/maxwin
+    gen:
+      go:
+        package: maxwin
+        out: internal/maxwin
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        output_db_file_name: sqlc_db.go
+        output_models_file_name: sqlc_models.go
+        overrides:
+          - db_type: date
+            go_type: time.Time
+  - engine: postgresql
+    schema: migrations
+    queries: internal/safer
+    gen:
+      go:
+        package: safer
+        out: internal/safer
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        output_db_file_name: sqlc_db.go
+        output_models_file_name: sqlc_models.go
+        overrides:
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: timestamptz
+            nullable: true
+            go_type: {import: time, type: Time, pointer: true}
+  - engine: postgresql
+    schema: migrations
+    queries: internal/cashback
+    gen:
+      go:
+        package: cashback
+        out: internal/cashback
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        output_db_file_name: sqlc_db.go
+        output_models_file_name: sqlc_models.go
+        overrides:
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: timestamptz
+            nullable: true
+            go_type: {import: time, type: Time, pointer: true}
+          - db_type: date
+            go_type: time.Time
+  - engine: postgresql
+    schema: migrations
+    queries: internal/payments
+    gen:
+      go:
+        package: payments
+        out: internal/payments
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        output_db_file_name: sqlc_db.go
+        output_models_file_name: sqlc_models.go
+        overrides:
+          - db_type: timestamptz
+            go_type: time.Time
+  - engine: postgresql
+    schema: migrations
+    queries: internal/casino
+    gen:
+      go:
+        package: casino
+        out: internal/casino
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        output_db_file_name: sqlc_db.go
+        output_models_file_name: sqlc_models.go
+        rename:
+          game: GameRow
+        overrides:
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: date
+            go_type: time.Time
+  - engine: postgresql
+    schema: migrations
+    queries: internal/casino/wallet
+    gen:
+      go:
+        package: wallet
+        out: internal/casino/wallet
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        output_db_file_name: sqlc_db.go
+        output_models_file_name: sqlc_models.go
+        overrides:
+          - db_type: timestamptz
+            go_type: time.Time
+  - engine: postgresql
+    schema: migrations
+    queries: internal/sports/prices
+    gen:
+      go:
+        package: prices
+        out: internal/sports/prices
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        output_db_file_name: sqlc_db.go
+        output_models_file_name: sqlc_models.go
+        overrides:
+          - db_type: timestamptz
+            go_type: time.Time
+  - engine: postgresql
+    schema: migrations
+    queries: internal/sports/ingest
+    gen:
+      go:
+        package: ingest
+        out: internal/sports/ingest
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        output_db_file_name: sqlc_db.go
+        output_models_file_name: sqlc_models.go
+        overrides:
+          - db_type: timestamptz
+            go_type: time.Time
+  - engine: postgresql
+    schema: migrations
+    queries: internal/sports/catalog.sql
+    gen:
+      go:
+        package: sports
+        out: internal/sports
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        output_db_file_name: sqlc_db.go
+        output_models_file_name: sqlc_models.go
+        overrides:
+          - db_type: timestamptz
+            go_type: time.Time
+  - engine: postgresql
+    schema: migrations
+    queries: internal/sports/betting
+    gen:
+      go:
+        package: betting
+        out: internal/sports/betting
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        output_db_file_name: sqlc_db.go
+        output_models_file_name: sqlc_models.go
+        overrides:
+          - db_type: date
+            go_type: time.Time
+          - db_type: date
+            nullable: true
+            go_type: {import: time, type: Time, pointer: true}
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: timestamptz
+            nullable: true
+            go_type: {import: time, type: Time, pointer: true}
+  - engine: postgresql
+    schema: migrations
+    queries: internal/sports/settlement
+    gen:
+      go:
+        package: settlement
+        out: internal/sports/settlement
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        output_db_file_name: sqlc_db.go
+        output_models_file_name: sqlc_models.go
+        overrides:
+          - db_type: date
+            go_type: time.Time
+          - db_type: date
+            nullable: true
+            go_type: {import: time, type: Time, pointer: true}
+          - db_type: timestamptz
+            go_type: time.Time
+  - engine: postgresql
+    schema: migrations
+    queries: internal/realtime
+    gen:
+      go:
+        package: realtime
+        out: internal/realtime
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        output_db_file_name: sqlc_db.go
+        output_models_file_name: sqlc_models.go
+  - engine: postgresql
+    schema: migrations
+    queries: internal/promos
+    gen:
+      go:
+        package: promos
+        out: internal/promos
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        output_db_file_name: sqlc_db.go
+        output_models_file_name: sqlc_models.go
+        overrides:
+          - db_type: timestamptz
+            go_type: time.Time

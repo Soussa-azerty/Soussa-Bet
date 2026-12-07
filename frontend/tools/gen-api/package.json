@@ -1,0 +1,13 @@
+{
+  "name": "gen-api",
+  "private": true,
+  "type": "module",
+  "description": "Generates the app's Zod 4 schemas from backend/api/openapi.yaml. Kept apart from the app because @hey-api/openapi-ts needs TypeScript 5.5–6's compiler API, and the app uses TypeScript 7.",
+  "scripts": {
+    "gen": "openapi-ts"
+  },
+  "devDependencies": {
+    "@hey-api/openapi-ts": "0.99.0",
+    "typescript": "6.0.3"
+  }
+}

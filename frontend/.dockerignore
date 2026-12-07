@@ -1,0 +1,8 @@
+node_modules
+tools/gen-api/node_modules
+dist
+.cloudflare
+.wrangler
+*.local
+*.stackdump
+.env*

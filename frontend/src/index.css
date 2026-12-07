@@ -1,0 +1,421 @@
+@import "tailwindcss";
+
+/* Self-hosted fonts (CSP font-src 'self'; OFL licences in ./fonts). Latin, Latin Extended and Arabic only. */
+@font-face {
+  font-family: "Barlow";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fonts/barlow-400-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Barlow";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fonts/barlow-400-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Barlow";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("./fonts/barlow-500-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Barlow";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("./fonts/barlow-500-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Barlow";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("./fonts/barlow-600-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Barlow";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("./fonts/barlow-600-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Barlow";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("./fonts/barlow-700-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Barlow";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("./fonts/barlow-700-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Barlow";
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src: url("./fonts/barlow-800-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Barlow";
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src: url("./fonts/barlow-800-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Big Shoulders";
+  font-style: normal;
+  font-weight: 700 900;
+  font-display: swap;
+  src: url("./fonts/big-shoulders-700-900-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Big Shoulders";
+  font-style: normal;
+  font-weight: 700 900;
+  font-display: swap;
+  src: url("./fonts/big-shoulders-700-900-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Cairo";
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url("./fonts/cairo-400-900-arabic.woff2") format("woff2");
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC, U+102E0-102FB, U+10E60-10E7E, U+10EC2-10EC7, U+10EC9-10EEE, U+10EF0-10EFF, U+1EE00-1EE03, U+1EE05-1EE1F, U+1EE21-1EE22, U+1EE24, U+1EE27, U+1EE29-1EE32, U+1EE34-1EE37, U+1EE39, U+1EE3B, U+1EE42, U+1EE47, U+1EE49, U+1EE4B, U+1EE4D-1EE4F, U+1EE51-1EE52, U+1EE54, U+1EE57, U+1EE59, U+1EE5B, U+1EE5D, U+1EE5F, U+1EE61-1EE62, U+1EE64, U+1EE67-1EE6A, U+1EE6C-1EE72, U+1EE74-1EE77, U+1EE79-1EE7C, U+1EE7E, U+1EE80-1EE89, U+1EE8B-1EE9B, U+1EEA1-1EEA3, U+1EEA5-1EEA9, U+1EEAB-1EEBB, U+1EEF0-1EEF1;
+}
+@font-face {
+  font-family: "Cairo";
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url("./fonts/cairo-400-900-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Cairo";
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url("./fonts/cairo-400-900-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* Design tokens from the brief (§06). Greys and greens come from Tailwind's zinc/green scales, which match the designs. */
+@theme {
+  /* Cairo draws the Arabic letters; Latin text keeps Barlow / Big Shoulders. */
+  --font-sans: "Barlow", "Cairo", system-ui, sans-serif;
+  --font-display: "Big Shoulders", "Cairo", "Arial Narrow", sans-serif;
+
+  --color-brand: #d91f26;
+  --color-brand-deep: #b8181e;
+  --color-brand-light: #ff5a5f;
+  --color-brand-dark: #7f1418;
+  --color-ink: #050506;
+  --color-ground: #0b0b0d;
+  --color-surface: #141417;
+  --color-surface-2: #1c1c20;
+  --color-danger-tint: #2a0c0e;
+  --color-danger-line: #7a1a1f;
+  --color-success-tint: #0d2a18;
+  --color-brand-tint: #3a0d10; /* "Sent" tags */
+  --color-brand-wash: #1d0b0d; /* selected cards, request banners */
+  --color-line: #1f1f23; /* row dividers */
+
+  /* Type scale: the designs' sizes in rem, so text follows the reader's browser text size (AUDIT 9).
+     Named by their px size at the default 16px: text-15, never text-15. No line-height here; set it with leading-*. */
+  --text-10: 0.625rem;
+  --text-11: 0.6875rem;
+  --text-13: 0.8125rem;
+  --text-15: 0.9375rem;
+  --text-17: 1.0625rem;
+  --text-19: 1.1875rem;
+  --text-20: 1.25rem;
+  --text-22: 1.375rem;
+  --text-26: 1.625rem;
+  --text-28: 1.75rem;
+  --text-30: 1.875rem;
+  --text-32: 2rem;
+  --text-34: 2.125rem;
+  --text-36: 2.25rem;
+  --text-40: 2.5rem;
+  --text-44: 2.75rem;
+  --text-46: 2.875rem;
+  --text-50: 3.125rem;
+  --text-52: 3.25rem;
+  --text-56: 3.5rem;
+  --text-58: 3.625rem;
+  --text-60: 3.75rem;
+  --text-64: 4rem;
+  --text-68: 4.25rem;
+  --text-72: 4.5rem;
+  --text-76: 4.75rem;
+  --text-80: 5rem;
+  --text-84: 5.25rem;
+  --text-88: 5.5rem;
+  --text-104: 6.5rem;
+  --text-112: 7rem;
+
+  /* iOS sheet curve: fast out of the gate, long gentle settle (stands in for a spring with no overshoot). */
+  --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
+
+  /* Top-of-page bar while a lazy screen loads; the delay keeps it hidden on fast loads. */
+  --animate-route-progress: route-progress 8s cubic-bezier(0.1, 0.7, 0.2, 1) 150ms both;
+  @keyframes route-progress {
+    from {
+      transform: scaleX(0);
+    }
+    to {
+      transform: scaleX(0.9);
+    }
+  }
+}
+
+@layer base {
+  body {
+    @apply bg-ground font-sans text-zinc-100 antialiased;
+    /* viewport-fit=cover lets the page reach under an iPhone's notch in landscape; keep content beside it.
+       The insets are physical, so left/right is deliberate. */
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-brand-light;
+  }
+
+  /* Letter-spacing breaks the joins between Arabic letters. */
+  [dir='rtl'] * {
+    letter-spacing: normal !important;
+  }
+
+  /* Fieldsets default to min-content width and would push phone pages sideways (Create admin's amount picks). */
+  fieldset {
+    min-inline-size: 0;
+  }
+}
+
+@layer components {
+  /* Chrome that the page scrolls under (phone dock, back-office top bar): translucent, so content stays visible beneath it.
+     Solid for people who asked for less transparency or more contrast. */
+  .bar-glass {
+    @apply bg-ink/80 backdrop-blur-xl backdrop-saturate-150;
+    @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+      background-color: var(--color-ink);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+
+  /* Dialogs enter from where they come from and leave the same way (AUDIT 5): add dialog-from-start (the back-office
+     drawer), dialog-from-bottom (the phone bet slip) or dialog-pop (confirmations). Reduced motion: a fade only (AUDIT 7).
+     Give the dialog its own fixed position and z-index: Safari and Firefox take it out of the top layer as soon as it
+     closes, so it would jump while it slides out. */
+  .dialog-motion {
+    transition-property: translate, scale, opacity, display, overlay;
+    transition-duration: 350ms;
+    transition-timing-function: var(--ease-sheet);
+    transition-behavior: allow-discrete;
+    translate: var(--dialog-from, none);
+    scale: var(--dialog-scale, none);
+    opacity: var(--dialog-opacity, 1);
+  }
+  .dialog-motion[open] {
+    translate: none;
+    scale: none;
+    opacity: 1;
+  }
+  .dialog-motion::backdrop {
+    transition: opacity 350ms, display 350ms allow-discrete, overlay 350ms allow-discrete;
+    opacity: 0;
+  }
+  .dialog-motion[open]::backdrop {
+    opacity: 1;
+  }
+  @starting-style {
+    .dialog-motion[open] {
+      translate: var(--dialog-from, none);
+      scale: var(--dialog-scale, none);
+      opacity: var(--dialog-opacity, 1);
+    }
+    .dialog-motion[open]::backdrop {
+      opacity: 0;
+    }
+  }
+  .dialog-from-start {
+    --dialog-from: -100% 0;
+  }
+  :where([dir='rtl']) .dialog-from-start {
+    --dialog-from: 100% 0;
+  }
+  .dialog-from-bottom {
+    --dialog-from: 0 100%;
+  }
+  .dialog-pop {
+    --dialog-scale: 0.96;
+    --dialog-opacity: 0;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .dialog-motion {
+      --dialog-from: none;
+      --dialog-scale: none;
+      --dialog-opacity: 0;
+    }
+  }
+
+  /* <details> panels ease open and shut (AUDIT 5); with reduced motion they only fade (AUDIT 7).
+     Growing to an auto height needs interpolate-size; browsers without it fade the content in at full height. */
+  details::details-content {
+    transition: opacity 250ms, content-visibility 250ms allow-discrete;
+  }
+  details:not([open])::details-content {
+    opacity: 0;
+  }
+  @supports (interpolate-size: allow-keywords) {
+    @media (prefers-reduced-motion: no-preference) {
+      details {
+        interpolate-size: allow-keywords;
+      }
+      details::details-content {
+        overflow: clip;
+        overflow-clip-margin: 4px; /* keeps focus rings at the panel's edge */
+        transition:
+          block-size 300ms var(--ease-sheet),
+          opacity 300ms,
+          content-visibility 300ms allow-discrete;
+      }
+      details:not([open])::details-content {
+        block-size: 0;
+      }
+    }
+  }
+
+  /* Background stars (StarField) drift around their place: each swings across and up and down on its own random periods
+     (set per star), so together they wander instead of looping. The sine curve gives a slow, even sway. Still for people
+     who asked for reduced motion. */
+  @media (prefers-reduced-motion: no-preference) {
+    .star-drift-x {
+      animation: star-drift-x var(--drift-x-period) cubic-bezier(0.37, 0, 0.63, 1) var(--drift-delay) infinite alternate;
+    }
+    .star-drift-y {
+      animation: star-drift-y var(--drift-y-period) cubic-bezier(0.37, 0, 0.63, 1) var(--drift-delay) infinite alternate;
+    }
+  }
+  @keyframes star-drift-x {
+    from {
+      translate: calc(-1 * var(--drift-x)) 0;
+    }
+    to {
+      translate: var(--drift-x) 0;
+    }
+  }
+  @keyframes star-drift-y {
+    from {
+      translate: 0 calc(-1 * var(--drift-y));
+    }
+    to {
+      translate: 0 var(--drift-y);
+    }
+  }
+
+  /* The jackpot celebration's coins (JackpotWin): each flies out from behind the mascot along its own angle (--angle,
+     --delay set per coin) and fades. Gold, every third one brand red. None for people who asked for reduced motion. */
+  .jackpot-coin {
+    position: absolute;
+    left: 50%;
+    top: 30%;
+    width: 14px;
+    height: 14px;
+    margin: -7px;
+    border-radius: 9999px;
+    background: radial-gradient(circle at 35% 35%, #fde68a, #f59e0b 60%, #b45309);
+    opacity: 0;
+  }
+  .jackpot-coin:nth-child(3n) {
+    background: var(--color-brand);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .jackpot-coin {
+      animation: jackpot-coin 1.4s cubic-bezier(0.2, 0.7, 0.3, 1) var(--delay) both;
+    }
+  }
+  @keyframes jackpot-coin {
+    0% {
+      opacity: 1;
+      transform: rotate(var(--angle)) translateY(0) scale(0.6);
+    }
+    80% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+      transform: rotate(var(--angle)) translateY(-180px) scale(1);
+    }
+  }
+
+  /* Report tables: one look for every ledger, report and list in the back office. */
+  /* relative: an sr-only header ("Actions") would otherwise escape the table's scroller and widen the whole phone page. */
+  .data-table {
+    @apply relative w-full border-collapse text-15 tabular-nums;
+  }
+  .data-table th {
+    @apply border-b border-zinc-800 px-2.5 py-3 text-start text-xs font-extrabold uppercase tracking-[1.3px] whitespace-nowrap text-zinc-400;
+  }
+  .data-table td {
+    @apply border-b border-line px-2.5 py-3;
+  }
+  .data-table tbody tr:last-child :is(td, th) {
+    @apply border-b-0;
+  }
+  /* Row headers (an admin or product name) read like a bold cell, not a column title. */
+  .data-table :is(tbody, tfoot) th {
+    @apply border-b border-line text-15 font-bold normal-case tracking-normal text-zinc-100;
+  }
+  /* Totals row. */
+  .data-table tfoot :is(td, th) {
+    @apply border-b-0 border-t border-zinc-800 bg-surface-2 font-extrabold;
+  }
+  .data-table :is(th, td):first-child {
+    @apply ps-5;
+  }
+  .data-table :is(th, td):last-child {
+    @apply pe-5;
+  }
+}
+
+/* "Print slip" on Create player prints only the slip, on white paper. */
+@media print {
+  body:has(#print-slip) * {
+    visibility: hidden;
+  }
+  body:has(#print-slip) #print-slip,
+  body:has(#print-slip) #print-slip * {
+    visibility: visible;
+  }
+  #print-slip {
+    position: fixed;
+    inset: 0 auto auto 0;
+    width: 90mm;
+  }
+}

@@ -1,0 +1,6 @@
+bin/
+*.exe
+*_test.go
+**/testdata/
+README.md
+.env*

@@ -1,0 +1,92 @@
+# Paging alerts that exist at M2 (plan Task 2.6, spec §11.5), for Grafana Cloud's Prometheus (Mimir) ruler:
+#   mimirtool rules load deploy/observability/alerts.yaml   (stack URL and token from the user's Grafana Cloud stack)
+# Tested by alerts_test.yaml. Metric names are the OTLP ones as Grafana Cloud stores them (backend/TOOLS.md).
+# Later: database replication lag (production plan only; metric name from OVH's Prometheus endpoint, verified when
+# it exists) and backup failure (the daily dump job, Task 13.1); the other §11.5 alerts arrive with their features.
+groups:
+  - name: soussabet-edge-and-api
+    rules:
+      - alert: Api5xxRate
+        expr: |
+          sum by (job) (rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[5m]))
+            / sum by (job) (rate(http_server_request_duration_seconds_count[5m])) > 0.01
+        for: 5m
+        labels: { severity: page }
+        annotations:
+          summary: "More than 1% of API requests fail with 5xx on {{ $labels.job }}"
+
+      # /readyz isn't reachable through the tunnel, so the api reports soussabet_ready itself (httpx).
+      - alert: ApiNotReady
+        expr: min by (job, instance) (soussabet_ready) < 1
+        for: 2m
+        labels: { severity: page }
+        annotations:
+          summary: "The api on {{ $labels.instance }} ({{ $labels.job }}) fails its readiness checks"
+
+      # Each app VM runs one api; a VM whose api stopped reporting drops out of the count.
+      - alert: ApiInstanceMissing
+        expr: count by (job) (soussabet_ready) < 2
+        for: 5m
+        labels: { severity: page }
+        annotations:
+          summary: "Fewer than 2 api instances report on {{ $labels.job }}"
+
+      - alert: ApiNotReporting
+        expr: absent(soussabet_ready)
+        for: 5m
+        labels: { severity: page }
+        annotations:
+          summary: "No api instance reports at all"
+
+      # cloudflared's own metrics (scraped by the collector): replicas with at least one edge connection.
+      - alert: TunnelReplicasLow
+        expr: count by (job) (cloudflared_tunnel_ha_connections > 0) < 2
+        for: 5m
+        labels: { severity: page }
+        annotations:
+          summary: "Fewer than 2 tunnel replicas connected on {{ $labels.job }}"
+
+  - name: soussabet-ledger
+    rules:
+      # The worker's daily reconciliation (plan Task 3.6) counts every wallet, transaction and wallet-day that doesn't
+      # add up. The counter lives as long as the worker process, so any value above 0 pages; a mismatch still in the
+      # books is found again, and pages again, at the next daily run.
+      - alert: LedgerReconcileMismatch
+        expr: max by (job) (ledger_reconcile_mismatches_total) > 0
+        labels: { severity: page }
+        annotations:
+          summary: "The ledger reconciliation on {{ $labels.job }} found mismatches: a person must investigate (table reconciliation_runs)"
+
+  - name: soussabet-counter
+    rules:
+      # Five wrong cash-out codes in 10 minutes lock that staff session's code checks for 15 minutes (plan Task 6.5,
+      # spec §5.7) and page the owner: someone may be guessing codes. Who and when: audit_log action counter.code_lock.
+      - alert: CashOutCodeLockout
+        expr: sum by (job) (increase(cashout_code_lockouts_total[15m])) > 0
+        labels: { severity: page }
+        annotations:
+          summary: "A counter's code checks were locked on {{ $labels.job }} after 5 wrong codes (audit_log counter.code_lock)"
+
+  - name: soussabet-cashback
+    rules:
+      # The worker's daily cashback (plan Task 8.3, spec §5.9) reports the payout time of the latest day it fully paid.
+      # More than 24.5 hours ago means the next day is 30 minutes past its payout time and still not paid: the worker
+      # is down, the job keeps failing, or a run is stuck halfway (its run stays 'running' in cashback_runs). The
+      # last value is kept for 3 days, so a worker that stopped reporting altogether still pages.
+      # shortcut: moving the payout time later in the day can fire it once; a per-day due time when that bites.
+      - alert: CashbackLate
+        expr: time() - max by (job) (max_over_time(cashback_paid_through_seconds[3d])) > 88200
+        labels: { severity: page }
+        annotations:
+          summary: "The daily cashback on {{ $labels.job }} hasn't finished 30 minutes after its payout time (table cashback_runs)"
+
+  - name: soussabet-payments
+    rules:
+      # A provider's verified event that contradicts its payment (plan Task 9.3–9.4, spec §5.14): another amount or
+      # provider reference, or a payout reported both paid and failed. No money moved; the payment waits flagged for
+      # the owner, who settles it by hand. Which one: payments.flag, its events in payment_events.
+      - alert: PaymentFlagged
+        expr: sum by (job, reason) (increase(payments_flagged_total[15m])) > 0
+        labels: { severity: page }
+        annotations:
+          summary: "A payment was flagged ({{ $labels.reason }}) on {{ $labels.job }}: no money moved; the owner settles it (payments.flag)"
