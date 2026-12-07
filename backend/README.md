@@ -1,4 +1,4 @@
-# [BRAND] backend
+# SoussaBet365 backend
 
 Go + PostgreSQL. One binary, `soussabet`, run as `api` (HTTP) or `worker` (jobs). Read first:
 

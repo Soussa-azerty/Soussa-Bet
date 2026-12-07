@@ -100,6 +100,22 @@ func TestArgon2Settings(t *testing.T) {
 	}
 }
 
+func TestRedisAndEmailSettings(t *testing.T) {
+	cfg, err := Load(env(map[string]string{"REDIS_URL": "redis://default:pw@redis:6379", "RESEND_API_KEY": "re_x", "EMAIL_FROM": "B <no-reply@example.tn>"}))
+	if err != nil || cfg.RedisURL.Reveal() != "redis://default:pw@redis:6379" || cfg.Email.ResendAPIKey.Reveal() != "re_x" || cfg.Email.From != "B <no-reply@example.tn>" {
+		t.Fatalf("cfg = %+v, %v", cfg, err)
+	}
+	if printed := fmt.Sprintf("%+v", cfg); strings.Contains(printed, "re_x") || strings.Contains(printed, ":pw@") {
+		t.Errorf("secrets printed: %s", printed)
+	}
+	if _, err := Load(env(map[string]string{"RESEND_API_KEY": "re_x"})); err == nil || !strings.Contains(err.Error(), "EMAIL_FROM") {
+		t.Fatalf("RESEND_API_KEY without EMAIL_FROM: err = %v, want it named", err)
+	}
+	if cfg, err := Load(env(nil)); err != nil || cfg.RedisURL != "" || cfg.Email.ResendAPIKey != "" {
+		t.Fatalf("both optional: %+v, %v", cfg, err)
+	}
+}
+
 func TestDefaults(t *testing.T) {
 	cfg, err := Load(env(nil))
 	if err != nil {

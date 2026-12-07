@@ -18,7 +18,7 @@ makes `TRUST_CLOUDFLARE=true` (reading `CF-Connecting-IP`) safe. Never click "Ge
 
 ## 1. Railway project (region: EU West, the closest to Tunisia)
 
-One project, one `production` environment, four services, set in the dashboard (Railway's `railway.json` is
+One project, one `production` environment, five services, set in the dashboard (Railway's `railway.json` is
 deprecated for new services):
 
 | Service | Source | Settings |
@@ -26,6 +26,7 @@ deprecated for new services):
 | `Postgres` | Railway's PostgreSQL template, version **18** (what the tests run on) | Backups: daily, keep 7 (Service → Backups). |
 | `api` | this repo, root directory `backend`, Dockerfile | Start command: empty (the image runs `api`). Healthcheck path `/healthz`. Public networking: **none**. Replicas: 1 (2 for HA, see the connection budget). Restart: on failure. Watch paths `backend/**`. Draining 35 s (the api drains for 30 s). |
 | `worker` | this repo, root directory `backend`, Dockerfile | Start command `/soussabet worker`. Pre-deploy command `/soussabet migrate up`. No healthcheck, no public networking. Replicas: 1 (a second only waits on the leader lock). Watch paths `backend/**`. |
+| `Redis` | Railway's Redis template (user, 2026-12-07) | No public networking. The api counts the sign-in, SMS and reset limits in it (`REDIS_URL`); PostgreSQL counts them whenever it's unreachable, so it's not a readiness check. |
 | `cloudflared` | Docker image `cloudflare/cloudflared:2026.10.7` | Start command `cloudflared tunnel --no-autoupdate run` (a start command replaces the image's entrypoint). Replicas: 2. No public networking. |
 
 The service **must be named `api`**: the Tunnel sends to `http://api.railway.internal:8080`
@@ -71,6 +72,13 @@ Keep an offline copy of `KEYRING`: it seals mobiles and peppers passwords, and l
 `pool_max_conns`; the worker one. With 15: one api = 30, two = 60, plus the worker = 75. Check the server's limit
 with `SHOW max_connections;`, keep 10 spare for psql and Railway, and lower `pool_max_conns` before adding replicas.
 
+## 3b. Email (Resend)
+
+The worker emails a copy of each new in-app notification whose topic has email on (money by default, security
+always) to players with an address (migration 0022). Add the domain in Resend, put its DNS records on Cloudflare,
+then set the shared `RESEND_API_KEY` (a sending-only key for that domain); the worker's `EMAIL_FROM` is
+`SoussaBet365 <no-reply@${{shared.DOMAIN}}>`. Without the key, no email job runs.
+
 ## 4. Cloudflare
 
 1. In `deploy/terraform/cloudflare`: the real `account_id`, `zone_id`, `domain` and `access_team_name` in
@@ -114,7 +122,8 @@ with `SHOW max_connections;`, keep 10 spare for psql and Railway, and lower `poo
   per account 5 2-step codes / 15 min.
 - **Caching**: SPA assets at the edge; live prices in each api's memory (`prices.Cache`); the jackpot banner
   reused 10 s per api; every API answer defaults to `Cache-Control: no-store` (money and personal data are never
-  stored by Cloudflare or a browser). No Redis: at this size PostgreSQL carries the rate limits and sessions.
+  stored by Cloudflare or a browser). Redis counts the sign-in, SMS and reset limits (PostgreSQL when Redis is down); sessions and the cash-out code
+  limits stay in PostgreSQL.
 - **Indexes**: migration 0020 adds what `EXPLAIN (GENERIC_PLAN)` of all 311 queries showed missing (sessions by
   account, cash-out codes by hold, payments by player).
 - **"One IP per session" is off by default** (`signIn.oneIp`; the user, 2026-12-07): mobile carriers rotate CGNAT

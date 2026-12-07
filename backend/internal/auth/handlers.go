@@ -73,7 +73,7 @@ func sameSite(next http.Handler) http.Handler {
 			ok = err == nil && media == "application/json"
 		}
 		if !ok {
-			httpx.WriteProblem(w, http.StatusForbidden, "FORBIDDEN", "This request must come from the [BRAND] site.", nil)
+			httpx.WriteProblem(w, http.StatusForbidden, "FORBIDDEN", "This request must come from the SoussaBet365 site.", nil)
 			return
 		}
 		next.ServeHTTP(w, r)

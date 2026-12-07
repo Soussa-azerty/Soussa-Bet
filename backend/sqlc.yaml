@@ -117,7 +117,7 @@ sql:
             go_type: time.Time
   - engine: postgresql
     schema: migrations
-    queries: internal/notify/outbox.sql
+    queries: [internal/notify/outbox.sql, internal/notify/email.sql]
     gen:
       go:
         package: notify

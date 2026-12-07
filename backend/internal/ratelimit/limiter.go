@@ -16,6 +16,10 @@ func Allow(ctx context.Context, q DBTX, key string, limit int, window time.Durat
 }
 
 func allow(ctx context.Context, q DBTX, key string, limit int, window time.Duration, now time.Time) (bool, time.Duration, error) {
+	// With REDIS_URL the count lives in Redis (redis.go), outside q's transaction; every caller passes the pool.
+	if ok, retry, done := countInRedis(ctx, key, limit, window, now); done {
+		return ok, retry, nil
+	}
 	start := now.UTC().Truncate(window)
 	n, err := New(q).Hit(ctx, HitParams{Key: key, WindowStart: start})
 	if err != nil {

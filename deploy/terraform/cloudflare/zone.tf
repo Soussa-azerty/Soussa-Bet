@@ -38,13 +38,11 @@ resource "cloudflare_zone_setting" "security_header" {
   }
 }
 
-# Super Bot Fight Mode (Pro: "definitely automated" and verified bots; "likely automated" needs Business).
-# Skipped on the hooks hosts by a custom rule in waf.tf. Tuned after the load tests (Task 13.2).
+# Bot Fight Mode (the Free plan's: on or off, not tunable; it can't be skipped on the hooks hosts, so revisit before a
+# payment provider calls them). On Pro: Super Bot Fight Mode, sbfm_definitely_automated = "block", sbfm_verified_bots =
+# "allow", and the hooks skip in waf.tf.
 resource "cloudflare_bot_management" "zone" {
-  zone_id                         = var.zone_id
-  fight_mode                      = false
-  enable_js                       = true
-  sbfm_definitely_automated       = "block"
-  sbfm_verified_bots              = "allow"
-  sbfm_static_resource_protection = false
+  zone_id    = var.zone_id
+  fight_mode = true
+  enable_js  = true # the API refuses fight_mode without it (400, checked 2026-12-07)
 }

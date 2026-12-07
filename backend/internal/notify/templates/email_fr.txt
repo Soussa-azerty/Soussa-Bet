@@ -1,0 +1,7 @@
+# Textes des emails en français (Resend) : clé = texte, \n pour un saut de ligne.
+jackpot_won.subject = SoussaBet365 : vous avez gagné le jackpot {tier}
+jackpot_won.body = Félicitations ! Vous avez gagné le jackpot {tier} : {amount}, déjà sur votre portefeuille.\n\nConsultez votre compte : {site}\n\nSoussaBet365 · Jouez de façon responsable. Réservé aux 18 ans et plus.
+verification_rejected.subject = SoussaBet365 : votre document doit être renvoyé
+verification_rejected.body = Nous n'avons pas pu accepter le document envoyé. Motif : {reason}\n\nEnvoyez-en un nouveau depuis Compte → Vérification : {site}\n\nSoussaBet365
+notification.subject = SoussaBet365 : vous avez une nouvelle notification
+notification.body = Du nouveau vous attend dans votre compte.\n\nConnectez-vous pour le lire : {site}\n\nSoussaBet365 · Jouez de façon responsable. Réservé aux 18 ans et plus.

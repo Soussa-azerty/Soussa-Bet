@@ -1,4 +1,4 @@
-// Command soussabet is the [BRAND] backend: one binary, run as `api` (HTTP) or `worker` (jobs).
+// Command soussabet is the SoussaBet365 backend: one binary, run as `api` (HTTP) or `worker` (jobs).
 package main
 
 import (
@@ -17,6 +17,7 @@ import (
 	_ "time/tzdata" // business days are Africa/Tunis; the distroless image has no zone database
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
 
 	"soussabet/backend/internal/auth"
 	"soussabet/backend/internal/buildinfo"
@@ -254,6 +255,21 @@ func serveAPI(ctx context.Context, getenv func(string) string, stderr io.Writer)
 		log.Error("keyring", "error", err.Error())
 		return 1
 	}
+	// REDIS_URL: the sign-in, SMS and reset limits count in Redis (PostgreSQL whenever it's unreachable, so a Redis
+	// outage never opens them nor takes the api down: it isn't a readiness check).
+	if url := cfg.RedisURL.Reveal(); url != "" {
+		opts, err := redis.ParseURL(url)
+		if err != nil {
+			log.Error("REDIS_URL", "error", "unparsable") // never log the URL: it holds the password
+			return 1
+		}
+		rdb := redis.NewClient(opts)
+		defer func() { _ = rdb.Close() }()
+		if err := rdb.Ping(ctx).Err(); err != nil {
+			log.Warn("redis unreachable at start; rate limits count in PostgreSQL until it answers", "error", err.Error())
+		}
+		ratelimit.UseRedis(rdb)
+	}
 	svc := &auth.Service{Pool: pool, Keys: keys, Codes: &otp.Codes{Keys: keys, Now: time.Now, Dev: cfg.Env == "dev"}, SMS: notify.Outbox{Keys: keys},
 		Turnstile: auth.Turnstile{Secret: cfg.TurnstileSecret.Reveal(), Dev: cfg.Env == "dev"}, PlayerHost: strings.ToLower(cfg.Hosts.Player)}
 	// The counter's side commits (code attempts, the brute-force count) run while a request's transaction holds a
@@ -481,6 +497,23 @@ func runWorker(ctx context.Context, getenv func(string) string, stderr io.Writer
 	// stopped halfway is picked up the next minute, missed days in order.
 	pay := jobs.Every("cashback", time.Minute, (&cashback.Job{Pool: pool, Now: time.Now}).Run)
 	all := []jobs.Job{reconcile, sweep, aggregate, expire, pay}
+	// RESEND_API_KEY: every 15 s, new notifications get their email copy (migration 0022), sent with retries.
+	if key := cfg.Email.ResendAPIKey.Reveal(); key != "" {
+		keys, err := keyring(cfg)
+		if err != nil {
+			log.Error("keyring", "error", err.Error())
+			return 1
+		}
+		mail := notify.Emails{Keys: keys, Site: "https://" + cfg.Hosts.Player}
+		sender := &notify.ResendSender{APIKey: key, From: cfg.Email.From}
+		all = append(all, jobs.Every("email", 15*time.Second, func(ctx context.Context) error {
+			if _, err := mail.Plan(ctx, pool, time.Now()); err != nil {
+				return err
+			}
+			_, err := mail.Dispatch(ctx, pool, sender)
+			return err
+		}))
+	}
 	// Every 15 minutes: the aggregator's catalog (spec §5.13); the fake's outside production until O4.
 	if cfg.Env != "prod" {
 		all = append(all, jobs.Every("casino-catalog", 15*time.Minute, func(ctx context.Context) error {

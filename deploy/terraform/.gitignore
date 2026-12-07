@@ -3,3 +3,4 @@
 *.tfstate.*
 *.tfplan
 backend.hcl
+*_override.tf

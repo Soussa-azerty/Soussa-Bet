@@ -20,7 +20,7 @@ export const playerHandlers = [
     const challengeId = crypto.randomUUID()
     const code = String(100_000 + (crypto.getRandomValues(new Uint32Array(1))[0]! % 900_000))
     signupCodes.set(challengeId, { mobile: mobile.replace(/\D/g, ''), code })
-    inbox.unshift({ to: `+216${mobile.replace(/\D/g, '')}`, text: `[BRAND]: your code is ${code}. It expires in 5 min. Never share it.`, at: new Date().toISOString() })
+    inbox.unshift({ to: `+216${mobile.replace(/\D/g, '')}`, text: `SoussaBet365: your code is ${code}. It expires in 5 min. Never share it.`, at: new Date().toISOString() })
     return HttpResponse.json({ challengeId }, { status: 201 })
   }),
   http.post('/api/signup/mobile-challenges/:id/verify', async ({ request, params }) => {

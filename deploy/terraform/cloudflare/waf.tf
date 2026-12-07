@@ -1,4 +1,5 @@
-# WAF managed rules (both available on Business, checked 2026-10-31). IDs from Cloudflare's Terraform guide.
+# WAF managed rules: the Free plan has only the Cloudflare Managed Free Ruleset (ID read from the zone, 2026-12-07). On
+# Pro, use the Cloudflare Managed Ruleset (efb7b8c949ac4650a09736fc376e9aee) and OWASP Core (4814384a9e5d4991b9815dcfc25d2f1f).
 resource "cloudflare_ruleset" "managed_waf" {
   zone_id = var.zone_id
   name    = "Managed WAF"
@@ -7,18 +8,11 @@ resource "cloudflare_ruleset" "managed_waf" {
 
   rules = [
     {
-      ref               = "cloudflare_managed"
-      description       = "Cloudflare Managed Ruleset"
+      ref               = "cloudflare_managed_free"
+      description       = "Cloudflare Managed Free Ruleset"
       expression        = "true"
       action            = "execute"
-      action_parameters = { id = "efb7b8c949ac4650a09736fc376e9aee" }
-    },
-    {
-      ref               = "owasp_core"
-      description       = "Cloudflare OWASP Core Ruleset"
-      expression        = "true"
-      action            = "execute"
-      action_parameters = { id = "4814384a9e5d4991b9815dcfc25d2f1f" }
+      action_parameters = { id = "77454fe2d30c4220b5701f6fdfb893ba" }
     },
   ]
 }
@@ -40,14 +34,6 @@ resource "cloudflare_ruleset" "custom_waf" {
       action = "block"
     }],
     [
-      {
-        ref               = "hooks_skip_bots"
-        description       = "Hooks: no Super Bot Fight Mode (providers are machines)"
-        expression        = "http.host in ${local.hooks_hosts}"
-        action            = "skip"
-        action_parameters = { phases = ["http_request_sbfm"] }
-        logging           = { enabled = false }
-      },
       {
         ref         = "static_read_only"
         description = "Only GET and HEAD outside /api/, /hooks/ and Cloudflare's own /cdn-cgi/ (challenges, Access)"

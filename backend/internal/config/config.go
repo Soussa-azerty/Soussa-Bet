@@ -31,6 +31,14 @@ type Config struct {
 		AccessKey, SecretKey Secret
 	}
 	OTLPEndpoint string
+	// RedisURL (REDIS_URL, optional): sign-in, SMS and reset rate limits count in Redis; empty counts in PostgreSQL.
+	RedisURL Secret
+	// Email (optional): RESEND_API_KEY turns on the email copy of notifications, sent from EMAIL_FROM (an address on
+	// a domain verified in Resend).
+	Email struct {
+		ResendAPIKey Secret
+		From         string
+	}
 }
 
 // Argon2 is the password-hashing cost (ARGON2_MEMORY_KIB, ARGON2_TIME, ARGON2_THREADS). The defaults follow
@@ -87,6 +95,12 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg.R2.AccessKey = Secret(getenv("R2_ACCESS_KEY"))
 	cfg.R2.SecretKey = Secret(getenv("R2_SECRET_KEY"))
 	cfg.OTLPEndpoint = getenv("OTLP_ENDPOINT")
+	cfg.RedisURL = Secret(getenv("REDIS_URL"))
+	cfg.Email.ResendAPIKey = Secret(getenv("RESEND_API_KEY"))
+	cfg.Email.From = getenv("EMAIL_FROM")
+	if cfg.Email.ResendAPIKey != "" && cfg.Email.From == "" {
+		problems = append(problems, errors.New("EMAIL_FROM is required with RESEND_API_KEY"))
+	}
 	if cfg.Env != "dev" {
 		// Sign-in fails closed outside dev: no dev keyring, no unchecked office requests, no Turnstile bypass.
 		for _, key := range []string{"KEYRING", "ACCESS_TEAM_DOMAIN", "ACCESS_AUD", "TURNSTILE_SECRET"} {

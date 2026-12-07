@@ -1,0 +1,8 @@
+# Email texts in English (Resend): key = text, \n for a line break. notify.renderEmail fills the {placeholders}
+# (amounts written by money.Format, {site} the players' site).
+jackpot_won.subject = SoussaBet365: you won the {tier} jackpot
+jackpot_won.body = Congratulations! You won the {tier} jackpot: {amount}, already in your wallet.\n\nSee it in your account: {site}\n\nSoussaBet365 · Play responsibly. 18+ only.
+verification_rejected.subject = SoussaBet365: your document needs another look
+verification_rejected.body = We couldn't accept the document you sent. Reason: {reason}\n\nPlease send a new one from Account → Verification: {site}\n\nSoussaBet365
+notification.subject = SoussaBet365: you have a new notification
+notification.body = Something new is waiting for you in your account.\n\nSign in to read it: {site}\n\nSoussaBet365 · Play responsibly. 18+ only.

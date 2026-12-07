@@ -1,1 +1,1 @@
-export const BRAND = 'SoussaBet'
+export const BRAND = 'SoussaBet365'

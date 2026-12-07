@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: "[BRAND] API"
+  title: "SoussaBet365 API"
   version: 0.1.0
   description: >
     Source of truth for the backend contract. Go server types and the frontend's Zod schemas are generated

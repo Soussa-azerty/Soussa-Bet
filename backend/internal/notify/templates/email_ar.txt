@@ -1,0 +1,7 @@
+# نصوص البريد الإلكتروني بالعربية (Resend): المفتاح = النص، و\n لسطر جديد.
+jackpot_won.subject = SoussaBet365: لقد ربحت الجائزة الكبرى {tier}
+jackpot_won.body = مبروك! لقد ربحت الجائزة الكبرى {tier}: {amount}، وهي الآن في محفظتك.\n\nاطّلع على حسابك: {site}\n\nSoussaBet365 · العب بمسؤولية. للبالغين 18 سنة فما فوق فقط.
+verification_rejected.subject = SoussaBet365: يرجى إعادة إرسال وثيقتك
+verification_rejected.body = لم نتمكن من قبول الوثيقة التي أرسلتها. السبب: {reason}\n\nأرسل وثيقة جديدة من الحساب ← التحقق: {site}\n\nSoussaBet365
+notification.subject = SoussaBet365: لديك إشعار جديد
+notification.body = هناك جديد في انتظارك في حسابك.\n\nسجّل الدخول لقراءته: {site}\n\nSoussaBet365 · العب بمسؤولية. للبالغين 18 سنة فما فوق فقط.

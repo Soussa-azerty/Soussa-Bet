@@ -146,8 +146,8 @@ func (s *Service) enroll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	text := base32NoPad.EncodeToString(secret)
-	label := url.PathEscape("[BRAND]:" + st.body.AccountId)
-	uri := "otpauth://totp/" + label + "?" + url.Values{"secret": {text}, "issuer": {"[BRAND]"}, "algorithm": {"SHA1"},
+	label := url.PathEscape("SoussaBet365:" + st.body.AccountId)
+	uri := "otpauth://totp/" + label + "?" + url.Values{"secret": {text}, "issuer": {"SoussaBet365"}, "algorithm": {"SHA1"},
 		"digits": {"6"}, "period": {"30"}}.Encode()
 	writeJSON(w, map[string]string{"secret": text, "otpauthUri": uri})
 }

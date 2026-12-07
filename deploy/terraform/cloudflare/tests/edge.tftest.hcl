@@ -37,16 +37,16 @@ run "prod_hosts_use_the_bare_domain" {
   }
 }
 
-run "auth_rate_limit_counts_only_auth_posts" {
+run "auth_rate_limit_counts_only_auth_paths" {
   command = plan
 
   assert {
-    condition     = cloudflare_ruleset.rate_limits.rules[0].expression == "http.host in {\"staging.example.tn\" \"office-staging.example.tn\"} and http.request.method eq \"POST\" and (starts_with(http.request.uri.path, \"/api/auth/\") or starts_with(http.request.uri.path, \"/api/signup\"))"
+    condition     = cloudflare_ruleset.rate_limits.rules[0].expression == "starts_with(http.request.uri.path, \"/api/auth/\") or starts_with(http.request.uri.path, \"/api/signup\")"
     error_message = "auth rule: ${cloudflare_ruleset.rate_limits.rules[0].expression}"
   }
   assert {
-    condition     = length(cloudflare_ruleset.rate_limits.rules) <= 2 && alltrue([for r in cloudflare_ruleset.rate_limits.rules : toset(r.ratelimit.characteristics) == toset(["cf.colo.id", "ip.src"])])
-    error_message = "the Pro plan has 2 rate-limiting rules, counted by IP only"
+    condition     = length(cloudflare_ruleset.rate_limits.rules) <= 1 && alltrue([for r in cloudflare_ruleset.rate_limits.rules : toset(r.ratelimit.characteristics) == toset(["cf.colo.id", "ip.src"]) && r.ratelimit.period == 10 && r.ratelimit.mitigation_timeout == 10])
+    error_message = "the Free plan has 1 rate-limiting rule: 10 s, counted by IP only"
   }
   assert {
     condition     = jsondecode(cloudflare_ruleset.rate_limits.rules[0].action_parameters.response.content).code == "RATE_LIMITED"
